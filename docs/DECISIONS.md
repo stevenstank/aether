@@ -5340,7 +5340,16 @@ allowed `syscall` in one file only, while raw terminal mode needs the
   cursor, turns off wrapping, and restores all of it and the saved termios
   on every exit, including a panic and `SIGTERM`/`SIGHUP`/`SIGINT`.
   `SIGWINCH` redraws at the new size; under 60x16 it shows only that the
-  terminal is too small. Each frame rewrites only the rows that changed,
+  terminal is too small.
+- **Mouse.** Reports of presses and the wheel (modes 1000 and 1006, SGR;
+  X10's encoding is decoded too), on unless `AETHER_TUI_MOUSE` is `0` or
+  `off` or `TERM` is `linux`, and turned off by `m`, so that the terminal
+  can select text, and on every exit. A terminal without reports ignores
+  the request. The view records, as it draws, the zones a click or the
+  wheel acts on, and a modal's backdrop covers the panes below, so the
+  mouse hits what is on the screen; each action is a key's: a click on a
+  row does what ⏎ does there, a right click in the explorer what `t` does.
+  Each frame rewrites only the rows that changed,
   in a synchronized update. Colors are 24-bit with `COLORTERM=truecolor`,
   else the 256-color palette; `NO_COLOR` and `TERM=linux` use attributes
   only.

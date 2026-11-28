@@ -199,6 +199,11 @@ type model struct {
 
 	note   string
 	noteSt Style
+
+	zones   []zone // where the mouse acts in the last frame drawn
+	stale   bool   // the model changed since zones were drawn
+	mouseOK bool   // the terminal may report the mouse
+	mouseOn bool   // mouse reports are on
 }
 
 func newModel(cfg Config) *model {
@@ -463,11 +468,16 @@ func (m *model) update(msg any) {
 	case doneMsg:
 		m.onDone(Result(msg))
 	}
+	m.stale = true
 }
 
 func (m *model) key(k Key) {
 	if k.Code == KeyCtrl && k.Rune == 'c' {
 		m.requestQuit()
+		return
+	}
+	if k.Code == KeyMouse {
+		m.mouse(k.Mouse)
 		return
 	}
 	switch m.modal {
@@ -506,6 +516,8 @@ func (m *model) key(k Key) {
 		m.openProjects()
 	case k.Rune == '?':
 		m.modal = modalHelp
+	case k.Rune == 'm':
+		m.toggleMouse()
 	case k.Rune == 'r':
 		m.reload()
 		m.notify(fmt.Sprintf("Reloaded · %d programs found", len(m.projects)), stMuted)
@@ -576,18 +588,17 @@ func (m *model) explorerKey(k Key) bool {
 	}
 	n := m.vis[m.exCur]
 	switch {
-	case k.Code == KeyEnter || k.Code == KeyRight || k.Rune == 'l':
+	case k.Code == KeyEnter:
+		m.activateNode(n)
+	case k.Code == KeyRight || k.Rune == 'l':
 		if n.dir {
 			if !n.loaded {
 				n.load()
 			}
-			n.open = k.Code == KeyRight || k.Rune == 'l' || !n.open
+			n.open = true
 			m.refreshVisible()
 		} else {
 			m.openFile(n.path, 0)
-			if k.Code == KeyEnter {
-				m.focus = paneSource
-			}
 		}
 	case k.Code == KeyLeft || k.Rune == 'h':
 		if n.dir && n.open {
@@ -607,6 +618,21 @@ func (m *model) explorerKey(k Key) bool {
 		return false
 	}
 	return true
+}
+
+// activateNode does what ⏎ does on node n: it opens or closes a directory,
+// and shows a file in the source pane.
+func (m *model) activateNode(n *node) {
+	if n.dir {
+		if !n.loaded {
+			n.load()
+		}
+		n.open = !n.open
+		m.refreshVisible()
+		return
+	}
+	m.openFile(n.path, 0)
+	m.focus = paneSource
 }
 
 // targetNode makes the program of node n the target.
@@ -747,6 +773,16 @@ func (m *model) filterProjects() {
 	m.pickCur = clamp(m.pickCur, 0, len(m.pickItems)-1)
 }
 
+// pickSelect makes the selected program the target and closes the picker.
+func (m *model) pickSelect() {
+	if len(m.pickItems) > 0 {
+		m.setTarget(m.pickItems[m.pickCur])
+		m.openFile(m.target.Files[0], 0)
+		m.notify("Target: "+m.target.Name(m.cfg.Root), Style{Fg: cAccent})
+	}
+	m.modal = modalNone
+}
+
 func (m *model) projectsKey(k Key) {
 	if d, ok := move(Key{Code: k.Code}, 8); ok && k.Code != KeyRune {
 		m.pickCur = clamp(m.pickCur+d, 0, len(m.pickItems)-1)
@@ -756,12 +792,7 @@ func (m *model) projectsKey(k Key) {
 	case KeyEsc:
 		m.modal = modalNone
 	case KeyEnter:
-		if len(m.pickItems) > 0 {
-			m.setTarget(m.pickItems[m.pickCur])
-			m.openFile(m.target.Files[0], 0)
-			m.notify("Target: "+m.target.Name(m.cfg.Root), Style{Fg: cAccent})
-		}
-		m.modal = modalNone
+		m.pickSelect()
 	case KeyBackspace:
 		if m.filter != "" {
 			r := []rune(m.filter)
@@ -797,25 +828,31 @@ func (m *model) optionsKey(k Key) {
 	case k.Code == KeyDown || k.Rune == 'j' || k.Code == KeyTab:
 		m.optCur = (m.optCur + 1) % numOpts
 	case k.Code == KeyEnter || k.Rune == ' ':
-		switch m.optCur {
-		case optOutput:
-			m.editing = true
-			cur := m.opts.Output
-			if cur == "" {
-				cur = rel(m.cfg.Root, m.output())
-			}
-			m.edit = []rune(cur)
-			m.editPos = len(m.edit)
-		case optO0:
-			m.opts.O0 = !m.opts.O0
-		case optCommands:
-			m.opts.Commands = !m.opts.Commands
-		case optKeepWork:
-			m.opts.KeepWork = !m.opts.KeepWork
-		}
+		m.optionActivate()
 	case k.Rune == 'b':
 		m.modal = modalNone
 		m.start(Build)
+	}
+}
+
+// optionActivate does what ⏎ does on the selected option: it edits the
+// output path or flips a flag.
+func (m *model) optionActivate() {
+	switch m.optCur {
+	case optOutput:
+		m.editing = true
+		cur := m.opts.Output
+		if cur == "" {
+			cur = rel(m.cfg.Root, m.output())
+		}
+		m.edit = []rune(cur)
+		m.editPos = len(m.edit)
+	case optO0:
+		m.opts.O0 = !m.opts.O0
+	case optCommands:
+		m.opts.Commands = !m.opts.Commands
+	case optKeepWork:
+		m.opts.KeepWork = !m.opts.KeepWork
 	}
 }
 

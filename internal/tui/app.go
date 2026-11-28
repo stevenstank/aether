@@ -17,9 +17,11 @@ var homeDir, _ = os.UserHomeDir()
 
 // Terminal modes the TUI sets, and the sequences that undo them: the
 // alternate screen, a hidden cursor, and no automatic wrap at the margin.
+// Mouse reports, which loop turns on and off, are always turned off when
+// the TUI ends.
 const (
 	enterSeq = "\x1b[?1049h\x1b[?25l\x1b[?7l"
-	leaveSeq = "\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l"
+	leaveSeq = mouseOffSeq + "\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l"
 )
 
 // colorMode chooses the color mode from the environment: NO_COLOR turns
@@ -68,6 +70,8 @@ func Run(cfg Config) error {
 	}()
 
 	m := newModel(cfg)
+	m.mouseOK = mouseSupported(os.Getenv)
+	m.mouseOn = m.mouseOK
 	m.update(resizeMsg{w, h})
 
 	sigs := make(chan os.Signal, 4)
@@ -106,12 +110,19 @@ func readKeys(in io.Reader, events chan<- any) {
 
 // loop applies events and redraws until the model quits. It applies every
 // pending event before it draws, so a burst of output costs one frame.
+// Before each frame it turns mouse reports on or off as the model says.
 func loop(m *model, out io.Writer, mode ColorMode) error {
 	p := &painter{mode: mode}
 	tick := time.NewTicker(80 * time.Millisecond)
 	defer tick.Stop()
+	mouse := false
 	for !m.quit {
-		if _, err := io.WriteString(out, p.frame(m.view())); err != nil {
+		frame := p.frame(m.view())
+		if m.mouseOn != mouse {
+			mouse = m.mouseOn
+			frame = onOff(mouse, mouseOnSeq, mouseOffSeq) + frame
+		}
+		if _, err := io.WriteString(out, frame); err != nil {
 			return err
 		}
 		ev := waitEvent(m, tick.C)

@@ -46,6 +46,7 @@ func (m *model) spin() rune { return spinner[m.frame%len(spinner)] }
 // view draws the whole TUI.
 func (m *model) view() *Screen {
 	s := NewScreen(m.w, m.h)
+	m.zones, m.stale = m.zones[:0], false
 	if m.w < minW || m.h < minH {
 		msg := fmt.Sprintf("Terminal too small: %d×%d", m.w, m.h)
 		need := fmt.Sprintf("Aether needs at least %d×%d", minW, minH)
@@ -76,6 +77,7 @@ func (m *model) header(s *Screen) {
 	text, st := m.status()
 	pill := " " + text + " "
 	end := s.Right(0, 0, s.W-1, pill, st) - 1 // the left part ends here
+	m.on(rect{end + 1, 0, textWidth(pill), 1}, func(Mouse) { m.tab, m.focus = tabBuild, paneBottom }, nil)
 	tgt := "no target"
 	if len(m.target.Files) > 0 {
 		tgt = m.target.Name(m.cfg.Root)
@@ -93,7 +95,8 @@ func (m *model) header(s *Screen) {
 		x += s.Text(x, 0, rootW, "│ "+shortPath(m.cfg.Root), withBg(stMuted, cBar)) + 1
 	}
 	x += s.Text(x, 0, end-x, "│ ", withBg(stMuted, cBar))
-	s.Text(x, 0, end-x, "▸ "+tgt, Style{Fg: cText, Bg: cBar, Bold: true})
+	n := s.Text(x, 0, end-x, "▸ "+tgt, Style{Fg: cText, Bg: cBar, Bold: true})
+	m.on(rect{x, 0, n, 1}, func(Mouse) { m.openProjects() }, nil)
 }
 
 // status returns the header's summary of the last or current run.
@@ -116,6 +119,7 @@ func (m *model) panel(s *Screen, r rect, p pane, title string) rect {
 		border, tst = stFocus, stTitleOn
 	}
 	s.Box(r.x, r.y, r.w, r.h, border, title, tst)
+	m.on(r, func(Mouse) { m.focus = p }, nil)
 	return rect{r.x + 1, r.y + 1, r.w - 2, r.h - 2}
 }
 
@@ -126,11 +130,20 @@ func (m *model) explorer(s *Screen, r rect) {
 		return
 	}
 	m.exOff = scrollTo(m.exOff, m.exCur, in.h, len(m.vis))
+	m.on(in, nil, func(d int) { scrollList(&m.exOff, &m.exCur, len(m.vis), in.h, d) })
 	counts := m.diagCounts()
 	for i := 0; i < in.h && m.exOff+i < len(m.vis); i++ {
 		idx := m.exOff + i
 		n := m.vis[idx]
 		y := in.y + i
+		m.on(rect{in.x, y, in.w, 1}, func(e Mouse) { // ⏎, or t with the right button
+			m.focus, m.exCur = paneExplorer, idx
+			if e.Button == MouseRight {
+				m.targetNode(n)
+			} else {
+				m.activateNode(n)
+			}
+		}, nil)
 		st := stText
 		bg := Color(0)
 		if idx == m.exCur {
@@ -228,9 +241,11 @@ func (m *model) source(s *Screen, r rect) {
 	m.srcOff = scrollTo(m.srcOff, m.srcCur, textH, len(lines))
 	numW := len(strconv.Itoa(len(lines)))
 	gutter := numW + 4
+	m.on(rect{in.x, in.y, in.w, textH}, nil, func(d int) { scrollList(&m.srcOff, &m.srcCur, len(lines), textH, d) })
 	for i := 0; i < textH && m.srcOff+i < len(lines); i++ {
 		ln := m.srcOff + i
 		y := in.y + i
+		m.on(rect{in.x, y, in.w, 1}, func(Mouse) { m.focus, m.srcCur = paneSource, ln }, nil)
 		bg := Color(0)
 		if ln == m.srcCur {
 			bg = cSelDim
@@ -370,7 +385,9 @@ func (m *model) bottom(s *Screen, r rect) {
 				st = Style{Fg: cText, Bg: cBarHi, Bold: true}
 			}
 		}
-		x += s.Text(x, r.y, r.w-4-(x-r.x), label, st) + 1
+		n := s.Text(x, r.y, r.w-4-(x-r.x), label, st)
+		m.on(rect{x, r.y, n, 1}, func(Mouse) { m.tab, m.focus = tab(i), paneBottom }, nil)
+		x += n + 1
 	}
 	switch m.tab {
 	case tabBuild:
@@ -528,10 +545,15 @@ func (m *model) diagTab(s *Screen, in rect) {
 		posW = max(posW, textWidth(m.diagPos(d)))
 	}
 	posW = min(posW, in.w/3)
+	m.on(rect{in.x, listY, in.w, listH}, nil, func(d int) { scrollList(&m.diagOff, &m.diagCur, len(m.diags), listH, d) })
 	for i := 0; i < listH && m.diagOff+i < len(m.diags); i++ {
 		idx := m.diagOff + i
 		d := m.diags[idx]
 		y := listY + i
+		m.on(rect{in.x, y, in.w, 1}, func(Mouse) { // ⏎
+			m.focus, m.diagCur = paneBottom, idx
+			m.jump(d)
+		}, nil)
 		bg := Color(0)
 		if idx == m.diagCur {
 			bg = cSelDim
@@ -575,6 +597,7 @@ func (m *model) outputTab(s *Screen, in rect) {
 		emptyState(s, in, "No output yet", "Commands, tool versions, and results appear here; -x logs every as and ld run")
 		return
 	}
+	m.on(in, nil, func(d int) { m.logOff = clamp(m.logOff-d, 0, max(0, len(m.log)-1)) })
 	end := len(m.log) - m.logOff
 	start := max(0, end-in.h)
 	for i, line := range m.log[start:end] {
@@ -592,26 +615,37 @@ func (m *model) outputTab(s *Screen, in rect) {
 		s.Text(in.x+1, in.y+i, in.w-2, line, st)
 	}
 	if m.logOff > 0 {
-		s.Right(in.x, in.y+in.h-1, in.w-1, fmt.Sprintf(" ↓ %d more ", m.logOff), Style{Fg: cBar, Bg: cMuted})
+		more := fmt.Sprintf(" ↓ %d more ", m.logOff)
+		x := s.Right(in.x, in.y+in.h-1, in.w-1, more, Style{Fg: cBar, Bg: cMuted})
+		m.on(rect{x, in.y + in.h - 1, textWidth(more), 1}, func(Mouse) { m.logOff = 0 }, nil)
 	}
 }
 
+// A hint is a key and what it does, in the footer; a click on it presses
+// the key, if it has one.
+type hint struct {
+	key, label string
+	k          Key
+}
+
 // hints are the footer's key hints for the focused pane.
-func (m *model) hints() [][2]string {
-	var h [][2]string
+func (m *model) hints() []hint {
+	enter := Key{Code: KeyEnter}
+	var h []hint
 	switch m.focus {
 	case paneExplorer:
-		h = [][2]string{{"↑↓", "move"}, {"⏎", "open"}, {"t", "target"}}
+		h = []hint{{"↑↓", "move", Key{}}, {"⏎", "open", enter}, {"t", "target", runeKey('t')}}
 	case paneSource:
-		h = [][2]string{{"↑↓", "scroll"}, {"←→", "pan"}, {"n/N", "next issue"}}
+		h = []hint{{"↑↓", "scroll", Key{}}, {"←→", "pan", Key{}}, {"n/N", "next issue", runeKey('n')}}
 	case paneBottom:
 		if m.tab == tabDiags {
-			h = [][2]string{{"↑↓", "select"}, {"⏎", "go to source"}, {"←→", "tabs"}}
+			h = []hint{{"↑↓", "select", Key{}}, {"⏎", "go to source", enter}, {"←→", "tabs", Key{Code: KeyRight}}}
 		} else {
-			h = [][2]string{{"↑↓", "scroll"}, {"←→", "tabs"}}
+			h = []hint{{"↑↓", "scroll", Key{}}, {"←→", "tabs", Key{Code: KeyRight}}}
 		}
 	}
-	return append(h, [][2]string{{"b", "build"}, {"c", "check"}, {"o", "options"}, {"p", "programs"}, {"tab", "focus"}, {"?", "help"}, {"q", "quit"}}...)
+	return append(h, []hint{{"b", "build", runeKey('b')}, {"c", "check", runeKey('c')}, {"o", "options", runeKey('o')},
+		{"p", "programs", runeKey('p')}, {"tab", "focus", Key{Code: KeyTab}}, {"?", "help", runeKey('?')}, {"q", "quit", runeKey('q')}}...)
 }
 
 func (m *model) footer(s *Screen) {
@@ -620,24 +654,32 @@ func (m *model) footer(s *Screen) {
 	noteW := 0
 	if m.note != "" {
 		noteW = min(textWidth(m.note)+2, s.W/2)
-		s.Right(0, y, s.W-1, m.note, withBg(m.noteSt, cBar))
+		s.Right(s.W-1-noteW, y, noteW, m.note, withBg(m.noteSt, cBar))
 	}
 	x := 1
 	limit := s.W - noteW - 2
 	for _, h := range m.hints() {
-		w := textWidth(h[0]) + 1 + textWidth(h[1]) + 2
+		w := textWidth(h.key) + 1 + textWidth(h.label) + 2
 		if x+w > limit {
 			break
 		}
-		x += s.Text(x, y, w, h[0], stKey)
-		x += s.Text(x+1, y, w, h[1], stBar) + 3
+		if h.k != (Key{}) {
+			k := h.k
+			m.on(rect{x, y, w - 2, 1}, func(Mouse) { m.key(k) }, nil)
+		}
+		x += s.Text(x, y, w, h.key, stKey)
+		x += s.Text(x+1, y, w, h.label, stBar) + 3
 	}
 }
 
 // dialog draws a centered modal of the given size and returns its inside.
-func dialog(s *Screen, w, h int, title string) rect {
+// The mouse cannot reach what is under a modal: a click beside it closes
+// it, as esc does, and a click inside it acts only on its own zones.
+func (m *model) dialog(s *Screen, w, h int, title string) rect {
 	w, h = min(w, s.W-4), min(h, s.H-2)
 	x, y := (s.W-w)/2, (s.H-h)/2
+	m.on(rect{0, 0, s.W, s.H}, func(Mouse) { m.modal, m.editing = modalNone, false }, blockWheel)
+	m.on(rect{x, y, w, h}, blockClick, blockWheel)
 	s.Fill(x, y, w, h, Style{Bg: cBar})
 	s.Box(x, y, w, h, Style{Fg: cAccent, Bg: cBar}, title, Style{Fg: cAccent, Bg: cBar, Bold: true})
 	return rect{x + 2, y + 1, w - 4, h - 2}
@@ -660,10 +702,16 @@ var helpRows = [][2]string{
 	{"↑↓ j k", "move"},
 	{"pgup pgdn, g G", "page, top, bottom"},
 	{"⏎", "go to a diagnostic's source line"},
+	{"", "Mouse"},
+	{"click", "select and open, as ⏎; tabs; key hints"},
+	{"right-click", "make a file or folder the target, as t"},
+	{"wheel", "scroll the list under the pointer"},
+	{"m", "mouse off, for the terminal's text selection"},
 }
 
 func (m *model) help(s *Screen) {
-	in := dialog(s, 62, len(helpRows)+4, "Keyboard shortcuts")
+	in := m.dialog(s, 62, len(helpRows)+4, "Keyboard shortcuts")
+	m.on(in, func(Mouse) { m.modal = modalNone }, nil) // as any key does
 	bg := cBar
 	for i, row := range helpRows {
 		y := in.y + 1 + i
@@ -680,7 +728,7 @@ func (m *model) help(s *Screen) {
 }
 
 func (m *model) options(s *Screen) {
-	in := dialog(s, 72, 14, "Build options")
+	in := m.dialog(s, 72, 14, "Build options")
 	bg := cBar
 	rows := []struct{ label, value, hint string }{
 		{"Output", "", "-o: where the executable is written"},
@@ -708,8 +756,18 @@ func (m *model) options(s *Screen) {
 		}
 		s.Text(in.x+2, y, 15, r.label, lst)
 		vx := in.x + 18
+		m.on(rect{in.x, y, in.w, 2}, func(Mouse) { // ⏎
+			if m.editing {
+				m.editKey(Key{Code: KeyEnter})
+			}
+			m.optCur = i
+			m.optionActivate()
+		}, nil)
 		if i == optOutput && m.editing {
-			m.drawEdit(s, vx, y, in.w-18)
+			start := m.drawEdit(s, vx, y, in.w-18)
+			m.on(rect{vx, y, in.w - 18, 1}, func(e Mouse) { // move the cursor
+				m.editPos = clamp(start+e.X-vx, 0, len(m.edit))
+			}, nil)
 		} else {
 			vst := Style{Fg: cAccent2, Bg: rowBg, Bold: true}
 			if r.value == "off" || r.value == "-O0" {
@@ -727,15 +785,39 @@ func (m *model) options(s *Screen) {
 		cmd = "$ aether build (no target)"
 	}
 	s.Text(in.x, in.y+in.h-2, in.w, cmd, Style{Fg: cMuted, Bg: bg, Italic: true})
-	keys := "↑↓ select · ⏎/space change · b build · esc close"
+	keys := []seg{{"↑↓ select · ⏎/space change · ", Key{}}, {"b build", runeKey('b')}, {" · ", Key{}}, {"esc close", Key{Code: KeyEsc}}}
 	if m.editing {
-		keys = "⏎ apply · esc cancel · ctrl+u clear"
+		keys = []seg{{"⏎ apply", Key{Code: KeyEnter}}, {" · ", Key{}}, {"esc cancel", Key{Code: KeyEsc}}, {" · ctrl+u clear", Key{}}}
 	}
-	s.Text(in.x, in.y+in.h-1, in.w, keys, withBg(stFaint, bg))
+	m.segments(s, in.x, in.y+in.h-1, in.w, keys)
 }
 
-// drawEdit draws the output field being edited, with a block cursor.
-func (m *model) drawEdit(s *Screen, x, y, w int) {
+// A seg is part of a dialog's line of keys; a click on one with a key
+// presses it.
+type seg struct {
+	text string
+	k    Key
+}
+
+func (m *model) segments(s *Screen, x, y, w int, segs []seg) {
+	end := x + w
+	for _, sg := range segs {
+		st := withBg(stFaint, cBar)
+		if sg.k != (Key{}) {
+			st = withBg(stMuted, cBar)
+		}
+		n := s.Text(x, y, end-x, sg.text, st)
+		if sg.k != (Key{}) {
+			k := sg.k
+			m.on(rect{x, y, n, 1}, func(Mouse) { m.key(k) }, nil)
+		}
+		x += n
+	}
+}
+
+// drawEdit draws the output field being edited, with a block cursor, and
+// returns the index of the first rune shown.
+func (m *model) drawEdit(s *Screen, x, y, w int) int {
 	field := Style{Fg: cText, Bg: cBarHi}
 	s.Fill(x, y, w, 1, field)
 	text := m.edit
@@ -756,11 +838,12 @@ func (m *model) drawEdit(s *Screen, x, y, w int) {
 		s.Set(x+col, y, r, st)
 		col += max(1, runeWidth(r))
 	}
+	return start
 }
 
 func (m *model) picker(s *Screen) {
 	h := clamp(len(m.projects)+6, 9, s.H-2)
-	in := dialog(s, 70, h, "Programs in the workspace")
+	in := m.dialog(s, 70, h, "Programs in the workspace")
 	bg := cBar
 	s.Text(in.x, in.y, 2, "⌕", Style{Fg: cAccent, Bg: bg})
 	if m.filter == "" {
@@ -778,10 +861,17 @@ func (m *model) picker(s *Screen) {
 		s.Text(in.x, listY, in.w, msg, withBg(stMuted, bg))
 	}
 	m.pickOff = scrollTo(m.pickOff, m.pickCur, listH, len(m.pickItems))
+	m.on(rect{in.x - 1, listY, in.w + 2, listH}, nil, func(d int) {
+		scrollList(&m.pickOff, &m.pickCur, len(m.pickItems), listH, d)
+	})
 	for i := 0; i < listH && m.pickOff+i < len(m.pickItems); i++ {
 		idx := m.pickOff + i
 		t := m.pickItems[idx]
 		y := listY + i
+		m.on(rect{in.x - 1, y, in.w + 2, 1}, func(Mouse) { // ⏎
+			m.pickCur = idx
+			m.pickSelect()
+		}, nil)
 		rowBg := bg
 		if idx == m.pickCur {
 			rowBg = cSel
@@ -799,7 +889,8 @@ func (m *model) picker(s *Screen) {
 		n := len(t.Files)
 		s.Right(in.x, y, in.w, fmt.Sprintf("%d %s", n, plural(n, "file")), withBg(stMuted, rowBg))
 	}
-	s.Text(in.x, in.y+in.h-1, in.w, "↑↓ select · ⏎ set target · esc close", withBg(stFaint, bg))
+	m.segments(s, in.x, in.y+in.h-1, in.w, []seg{{"↑↓ select · ", Key{}}, {"⏎ set target", Key{Code: KeyEnter}},
+		{" · ", Key{}}, {"esc close", Key{Code: KeyEsc}}})
 }
 
 func onOff(on bool, yes, no string) string {

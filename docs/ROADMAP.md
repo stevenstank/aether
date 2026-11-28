@@ -1364,8 +1364,12 @@ causes with regression tests.
   `aether check`), `TestTUIBuild` (the steps in order, `-x`'s log, an
   executable identical to `aether build`'s), `TestTUIUsageErrors`,
   `TestTUICommand`, `TestTUIIsSeparate`.
+- **Mouse** (2026-11-28): clicks on rows, tabs, key hints, and dialog
+  rows do what the keyboard does there; the wheel scrolls the list under
+  the pointer; `m` turns reports off. Tests: `mouse_test.go` (SGR and X10
+  reports, hit zones, scrolling, dialogs, the modes `loop` writes).
 - **Not done:** running the built program (only `internal/toolchain`
-  starts processes), editing files, mouse input, cancelling a run.
+  starts processes), editing files, cancelling a run, dragging.
 
 ---
 

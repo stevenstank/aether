@@ -65,7 +65,9 @@ programs under `DIR` (default `.`): an explorer and source viewer, a picker
 of the directories with files of package `main`, the build flags above,
 each step of a build as it runs, and the diagnostics, each linked to its
 source line. It runs `check` and `build` in its own process and reports
-the same diagnostics and exit codes; `?` lists its keys. It needs a
+the same diagnostics and exit codes; `?` lists its keys. The mouse
+clicks and scrolls what the keys select and scroll (`m` turns it off;
+`AETHER_TUI_MOUSE=0` never turns it on). It needs a
 terminal (exit 2 otherwise) and does not run the built program. See D-061.
 
 The IR interpreter is a test oracle and has no command. Tests compare the
