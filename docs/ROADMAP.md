@@ -25,6 +25,7 @@ what is supported is in [SEMANTICS.md](SEMANTICS.md).
 | Capability batches | `errors.As`, `os` files and environment, generics hosted across packages, `math.Exp`/`Log`, `time`, range over functions, `encoding/json`, `net`, `net/http`, runtime hardening, preemption | D-050–D-060 |
 | Reliability campaign | Bug-hunting in existing scope; see below | — |
 | 12. Terminal UI | `aether tui`, with mouse support | D-061 |
+| 13. Documentation consolidation | Phase reports, review logs, and experiment diaries removed; each document describes the current compiler; `VISION.md` merged into the README; `aether help` brought up to date | — |
 
 ## Reliability campaign
 
@@ -49,12 +50,17 @@ Items referred to elsewhere:
 
 ## Current state
 
-Last validated on 2026-11-28, at the end of Phase 12: the full suite (38
-minutes), `go vet`, gofmt, the dependency-boundary tests, `FuzzCheck` (60 s),
-`FuzzGenerated` (35 min), and `FuzzGC` (10 min), 6 workers each, all passed.
-Both frozen practical evaluations pass every case (v1 212 of 212, v2 250 of
-250). `TestGorootRun`: 798 of 1,005 `// run` tests pass, 207 `unsupported`, 0
-bugs.
+All planned phases are complete. Aether compiles the subset defined in
+[SEMANTICS.md](SEMANTICS.md); there is no further phase planned.
+
+Last validated on 2026-11-28, at the end of Phase 13: the full suite (37
+minutes), `go vet ./...`, and gofmt passed; `TestGorootRun`: 798 of 1,005
+`// run` tests pass, 207 `unsupported`, 0 bugs. Phase 13 changed only
+documentation and the help text, so fuzzing was not repeated. The last fuzzing
+and practical evaluations, at the end of Phase 12 on the same date:
+`FuzzCheck` (60 s), `FuzzGenerated` (35 min), and `FuzzGC` (10 min), 6 workers
+each, passed; both frozen evaluations passed every case (v1 212 of 212, v2 250
+of 250).
 
 **TUI limitations.**
 - It does not run the built program (only `internal/toolchain` starts
