@@ -1351,7 +1351,7 @@ causes with regression tests.
 
 ---
 
-## Phase 12: Terminal UI (implemented 2026-11-28; owner review pending)
+## Phase 12: Terminal UI (done 2026-11-28; owner review pending)
 
 - **Scope:** `aether tui [DIR]` (D-061): choosing a program in a
   workspace, browsing its source, configuring and running `check` and
@@ -1370,6 +1370,25 @@ causes with regression tests.
   reports, hit zones, scrolling, dialogs, the modes `loop` writes).
 - **Not done:** running the built program (only `internal/toolchain`
   starts processes), editing files, cancelling a run, dragging.
+- **Final validation (2026-11-28):** the full suite (38 minutes),
+  `go vet`, gofmt, the dependency-boundary tests, `FuzzCheck` (60 s),
+  `FuzzGenerated` (35 minutes), and `FuzzGC` (10 minutes), 6 workers
+  each, passed. The frozen evaluations: v1 212 of 212, v2 250 of 250.
+  In tmux, with the real binary: check and build give `aether check`'s
+  diagnostics and exit statuses and `aether build`'s executable, byte for
+  byte; keys, dialogs, clicks, the wheel, `m`, and sizes from 10×3 to
+  200×60 work. On `q`, ctrl+c (also during a build), SIGTERM, SIGHUP,
+  SIGINT, and a panic in the event loop (in a copy built to panic) the
+  terminal is restored: main screen, cursor, mouse reports off, wrap,
+  and the saved `stty` state. No bugs found.
+- **Limitations:** a panic in another goroutine of the TUI, or a fatal
+  runtime error such as stack exhaustion in the compiler, ends the
+  process without restoring the terminal; the input reader and signal
+  goroutines do no more than read, decode keys (`parseKeys`, fuzzed 4.3
+  million inputs without a panic), and send, and a panic in a run is
+  recovered as an internal diagnostic. SIGQUIT keeps Go's stack dump and
+  leaves the terminal raw. A panic in the event loop exits with status 2,
+  the status of a usage error.
 
 ---
 
