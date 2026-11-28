@@ -31,12 +31,10 @@ Commands:
 
 Supported subset (S2):
   the files of package main, in one directory, the packages of its
-  module that it imports, unicode/utf8, unicode, math/bits, math, and
-  strconv from GOROOT (go1.26), part of runtime, os, sync, and
-  sync/atomic, cmp, slices, sort, maps, errors, strings, bytes,
-  unsafe, fmt, hash/crc32, and encoding/binary, with generic code instantiated across packages; functions with
-  multiple results and
-  variadic functions;
+  module that it imports, and standard-library packages compiled from
+  GOROOT (go1.26), some replaced or patched by Aether (runtime, os,
+  sync, sync/atomic, reflect, iter); functions with multiple results
+  and variadic functions; generics;
   bool, every integer type, float32, float64, strings with len, indexing,
   slicing, +, comparison, and []byte, []rune, and integer conversions,
   rune literals, arrays and structs of them, pointers, &, and new, and
@@ -46,11 +44,11 @@ Supported subset (S2):
   assertions, and type switches; maps with make, literals, indexing,
   delete, len, clear, and range; defer, panic, and recover; goroutines
   and channels with go, send, receive, close, len, cap, range, and
-  select; if, for, for range over integers, arrays, slices, and
-  strings, switch, labels, and goto; package-level var and const; init
-  functions; iota, min and max, fallthrough; complex
+  select; if, for, for range over integers, arrays, slices, strings,
+  and functions, switch, labels, and goto; package-level var and const;
+  init functions; iota, min and max, fallthrough; complex
   numbers without arithmetic; reflect in part; print and println. Not
-  supported: complex arithmetic, range over functions.
+  supported: complex arithmetic.
   See docs/SEMANTICS.md.
 
 Build flags:

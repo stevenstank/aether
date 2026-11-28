@@ -1219,7 +1219,7 @@ is the only writable section.
 
 **Consequences.** A word that looks like a pointer keeps an object alive. Any
 future change that keeps a heap pointer only in a register across
-`aether.alloc`, or writes one outside `.bss`, breaks the roots (`TestGCRoots`
+`aether.alloc`, or writes one outside `.bss`, breaks the roots (`TestGCStress`
 checks the latter). A precise or copying collector would need stack maps.
 
 ---

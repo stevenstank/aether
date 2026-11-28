@@ -110,7 +110,7 @@ The full list, with how each is handled in tests, is in
 
 ```
 go test -timeout 45m ./...    # the full suite takes over 30 minutes
-go test -short ./...          # skips the gc-based and GOROOT tests
+go test -short ./...          # skips the slowest tests, including the GOROOT corpus
 ```
 
 Tests that need GNU `as`/`ld` skip with a message when they are missing.

@@ -20,7 +20,7 @@ compiles wrongly. The governing decisions are D-003 (diagnostic classes), D-005
 
 ```
 go test -timeout 45m ./...    # the full suite, over 30 minutes
-go test -short ./...          # skips tests that build with gc and the GOROOT corpus
+go test -short ./...          # skips the slowest tests, including the GOROOT corpus
 ```
 
 Tests that need GNU `as`/`ld` or a linux/amd64 host skip with a message naming
