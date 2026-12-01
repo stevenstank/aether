@@ -1,0 +1,13 @@
+# madvise calls (strace -f -c), three untimed runs each, default sizes
+ta c01_spawn      12 12 12
+tb c01_spawn      1 1 853
+ta c02_pingpong   5 5 5
+tb c02_pingpong   1 1 1
+ta m01_bintrees   104 104 104
+tb m01_bintrees   2 2 2
+ta m02_churn      490 490 490
+tb m02_churn      0 0 0
+ta g12_strings    90 90 90
+tb g12_strings    51 51 51
+ta g13_maps       2 2 2
+tb g13_maps       0 0 0

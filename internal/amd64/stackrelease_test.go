@@ -306,6 +306,13 @@ func stackRSSProgram() *ir.Program {
 // memory, and returns its output and peak resident memory in bytes.
 func peakRSS(t *testing.T, exe string) (string, int64) {
 	t.Helper()
+	out, rss, _ := usage(t, exe)
+	return out, rss
+}
+
+// usage is peakRSS that also returns the process's minor page faults.
+func usage(t *testing.T, exe string) (string, int64, int64) {
+	t.Helper()
 	var stdout, stderr bytes.Buffer
 	cmd := command(t, os.Args[0], "-test.run=^TestStackRSSHelper$")
 	cmd.Env = append(os.Environ(), "AETHER_STACKRSS_EXE="+exe)
@@ -314,16 +321,16 @@ func peakRSS(t *testing.T, exe string) (string, int64) {
 		cmd.checkTimeout(t, err)
 		t.Fatalf("%v\n%s", err, stderr.String())
 	}
-	var rss int64
-	if _, err := fmt.Sscanf(stdout.String(), "maxrss %d\n", &rss); err != nil {
+	var rss, minflt int64
+	if _, err := fmt.Sscanf(stdout.String(), "maxrss %d minflt %d\n", &rss, &minflt); err != nil {
 		t.Fatalf("helper output %q: %v", stdout.String(), err)
 	}
-	return stderr.String(), rss
+	return stderr.String(), rss, minflt
 }
 
 // TestStackRSSHelper, run by peakRSS in a fresh process, runs the
 // executable named by AETHER_STACKRSS_EXE, copies its stderr, and writes
-// its peak resident memory in bytes to stdout.
+// its peak resident memory in bytes and its minor page faults to stdout.
 func TestStackRSSHelper(t *testing.T) {
 	exe := os.Getenv("AETHER_STACKRSS_EXE")
 	if exe == "" {
@@ -334,7 +341,8 @@ func TestStackRSSHelper(t *testing.T) {
 	if err := cmd.Run(); err != nil {
 		t.Fatal(err)
 	}
-	fmt.Printf("maxrss %d\n", maxRSS(cmd.ProcessState))
+	ru := cmd.ProcessState.SysUsage().(*syscall.Rusage)
+	fmt.Printf("maxrss %d minflt %d\n", maxRSS(cmd.ProcessState), ru.Minflt)
 }
 
 // maxRSS returns the peak resident memory, in bytes, of an ended process.

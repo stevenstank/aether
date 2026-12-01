@@ -1,0 +1,9 @@
+aether commit	4ef67d0 (modified)
+go	go1.26.1 linux/amd64
+as	GNU assembler (GNU Binutils for Ubuntu) 2.42
+ld	GNU ld (GNU Binutils for Ubuntu) 2.42
+GNU time	time (GNU Time) UNKNOWN
+cpu	AMD Ryzen 7 7435HS
+usable cpus	16
+affinity	0-15
+kernel	6.18.58.1-microsoft-standard-WSL2

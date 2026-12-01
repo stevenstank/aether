@@ -24,12 +24,14 @@
 # the stack, from the collector's %rsp to aether.stacktop, with the
 # callee-saved registers pushed on it, .bss, and the stack of every other
 # live goroutine (D-048, .Lscangs). Then it sweeps: it rebuilds
-# the free lists, frees the pages of small pages with no live object and of
-# dead large objects, and releases them to the kernel; then it releases
-# the stacks of goroutine slots free for a whole cycle. With
+# the free lists and frees the pages of small pages with no live object and
+# of dead large objects; it keeps the lowest free pages, up to what the
+# next cycle may allocate, zeroing those it freed, and releases the others
+# to the kernel (D-063); then it releases the stacks of goroutine slots
+# free for a whole cycle. With
 # AETHER_GCSTRESS=1 in the environment (aether.gcstress, set by _start),
-# collections are frequent and freed small objects are filled with
-# 0xdeadbeefdeadbeef.
+# collections are frequent, freed small objects and pages are filled with
+# 0xdeadbeefdeadbeef, and the free pages kept are checked to be zero.
 #
 # aether.alloc and aether.allocnoscan follow the helper interface: they
 # preserve %rbx, %rbp, and %r12-%r15, require %rsp 16-byte aligned at the
@@ -43,6 +45,7 @@
 	.set	.Lnclass, 32
 	.set	.Lgcmin, 4194304	# 4 MiB
 	.set	.Lstressmin, 8192
+	.set	.Lfreed, 1		# a page freed by .Lsweep, until .Lretain
 
 	# The global objects that hold no pointer (D-057, amd64.go): the
 	# linker defines the section's bounds only if a program has one.
@@ -535,9 +538,10 @@ aether.setspecials:
 	.size	.Lmarkword, .-.Lmarkword
 
 # .Lsweep frees what is not marked and clears the marks, rebuilds the free
-# lists, releases the free pages to the kernel, and sets .Lnextgc. %r12 is
-# the page, %r13 .Lhigh, %r14 the live bytes, %rbp the first of the free
-# pages before %r12, or -1.
+# lists, sets .Lnextgc, and then keeps or releases the free pages
+# (.Lretain). A page it frees is marked .Lfreed in the page table, not 0,
+# until .Lretain, which nothing else runs before, has zeroed or released
+# it. %r12 is the page, %r13 .Lhigh, %r14 the live bytes.
 	.type	.Lsweep, @function
 .Lsweep:
 	leaq	.Lfree(%rip), %rdi
@@ -545,10 +549,8 @@ aether.setspecials:
 	xorl	%eax, %eax
 	rep stosq
 	movq	.Lhigh(%rip), %r13
-	movq	%r13, .Lhint(%rip)
 	xorl	%r12d, %r12d
 	xorl	%r14d, %r14d
-	movq	$-1, %rbp
 1:	cmpq	%r13, %r12
 	jae	.Lswend
 	movq	(%rbx,%r12,8), %rsi
@@ -586,9 +588,6 @@ aether.setspecials:
 4:	testq	%r11, %r11
 	jz	6f
 	addq	%r11, %r14
-	pushq	%rsi
-	call	.Lflush
-	popq	%rsi
 	cmpq	$256, %rsi		# the class, for the free list
 	ja	7f
 	movq	%rsi, %rcx
@@ -614,12 +613,9 @@ aether.setspecials:
 10:	movq	%rax, (%rdx,%rcx,8)
 	incq	%r12
 	jmp	1b
-6:	movq	$0, (%rbx,%r12,8)	# no live object: the page is free
+6:	movq	$.Lfreed, (%rbx,%r12,8)	# no live object: the page is free
 .Lswfree:
-	testq	%rbp, %rbp
-	jns	12f
-	movq	%r12, %rbp
-12:	incq	%r12
+	incq	%r12
 	jmp	1b
 .Lswlarge:
 	movq	%rsi, %rcx
@@ -628,21 +624,14 @@ aether.setspecials:
 	jz	13f
 	andq	$-3, (%r8)
 	addq	%rsi, %r14
-	pushq	%rcx
-	call	.Lflush
-	popq	%rcx
 	addq	%rcx, %r12
 	jmp	1b
-13:	testq	%rbp, %rbp		# dead: its pages are free
-	jns	14f
-	movq	%r12, %rbp
-14:	movq	$0, (%rbx,%r12,8)
+13:	movq	$.Lfreed, (%rbx,%r12,8)	# dead: its pages are free
 	incq	%r12
 	decq	%rcx
-	jnz	14b
+	jnz	13b
 	jmp	1b
 .Lswend:
-	call	.Lflush
 	movq	%r14, %rax
 	cmpq	$0, aether.gcstress(%rip)
 	je	15f
@@ -654,20 +643,100 @@ aether.setspecials:
 	movl	$.Lgcmin, %eax
 16:	movq	%rax, .Lnextgc(%rip)
 	movq	$0, .Lallocated(%rip)
-	ret
+	jmp	.Lretain
 	.size	.Lsweep, .-.Lsweep
 
+# .Lretain, the sweep's second pass (D-063), walks the pages from the
+# lowest and makes every free page 0 again in the page table. The first
+# free pages, up to the budget of %rax bytes (the new .Lnextgc, what the
+# next cycle may allocate), are kept: those .Lsweep freed are zeroed in
+# place, the others are zero already. The free pages beyond the budget
+# are released to the kernel. It sets .Lhint to the first free page. With
+# AETHER_GCSTRESS=1, every page .Lsweep freed is first filled with
+# 0xdeadbeefdeadbeef, each kept page is checked to be zero, and the page
+# table to hold no .Lfreed; a failed check is fatal. %r12 is the page,
+# %r13 .Lhigh, %r14 the budget's pages left, %rbp the first of the free
+# pages before %r12 to release, or -1.
+	.type	.Lretain, @function
+.Lretain:
+	addq	$.Lpage-1, %rax
+	shrq	$13, %rax
+	movq	%rax, %r14		# the budget, in pages
+	movq	%r13, .Lhint(%rip)
+	xorl	%r12d, %r12d
+	movq	$-1, %rbp
+1:	cmpq	%r13, %r12
+	jae	9f
+	movq	(%rbx,%r12,8), %rsi
+	cmpq	$.Lfreed, %rsi
+	ja	7f			# in use (unsigned: a run's other pages too)
+	cmpq	.Lhint(%rip), %r12
+	jae	2f
+	movq	%r12, .Lhint(%rip)	# the first free page
+2:	movq	$0, (%rbx,%r12,8)
+	movq	%r12, %r8
+	shlq	$13, %r8
+	addq	%r15, %r8		# the page's address
+	testq	%rsi, %rsi
+	jz	3f
+	cmpq	$0, aether.gcstress(%rip)
+	je	3f
+	movq	%r8, %rdi		# freed in this collection: poisoned
+	movl	$.Lpage/8, %ecx
+	movabsq	$0xdeadbeefdeadbeef, %rax
+	rep stosq
+3:	testq	%r14, %r14
+	jz	5f
+	decq	%r14			# kept
+	testq	%rsi, %rsi
+	jz	4f
+	movq	%r8, %rdi		# zeroed
+	movl	$.Lpage/8, %ecx
+	xorl	%eax, %eax
+	rep stosq
+4:	cmpq	$0, aether.gcstress(%rip)
+	je	6f
+	movq	%r8, %rdi		# checked
+	movl	$.Lpage/8, %ecx
+	xorl	%eax, %eax
+	repe scasq
+	jne	.Lbadpage
+	jmp	6f
+5:	testq	%rbp, %rbp		# released
+	jns	6f
+	movq	%r12, %rbp
+6:	incq	%r12
+	jmp	1b
+7:	call	.Lflush
+	movq	(%rbx,%r12,8), %rsi
+	movl	$1, %ecx
+	cmpq	$.Lpage, %rsi
+	jl	8f			# a page of small objects
+	movq	%rsi, %rcx
+	shrq	$13, %rcx		# a large object's pages
+8:	addq	%rcx, %r12
+	jmp	1b
+9:	call	.Lflush
+	cmpq	$0, aether.gcstress(%rip)
+	je	11f
+	xorl	%r12d, %r12d
+10:	cmpq	%r13, %r12
+	jae	11f
+	cmpq	$.Lfreed, (%rbx,%r12,8)
+	je	.Lbadpage
+	incq	%r12
+	jmp	10b
+11:	ret
+	.size	.Lretain, .-.Lretain
+
 # .Lflush releases the free pages from %rbp to %r12, if %rbp is not -1, to
-# the kernel, which will read them as zero, and lowers .Lhint to them. It
-# clobbers %rax, %rcx, %rdx, %rsi, %rdi, and %r11.
+# the kernel, which will read them as zero. It clobbers %rax, %rcx, %rdx,
+# %rsi, %rdi, and %r11.
 	.type	.Lflush, @function
 .Lflush:
 	testq	%rbp, %rbp
 	js	2f
-	cmpq	.Lhint(%rip), %rbp
-	jae	1f
-	movq	%rbp, .Lhint(%rip)
-1:	movq	%rbp, %rdi
+	movq	%rbp, %rdi
 	shlq	$13, %rdi
 	addq	%r15, %rdi
 	movq	%r12, %rsi
@@ -680,10 +749,25 @@ aether.setspecials:
 2:	ret
 	.size	.Lflush, .-.Lflush
 
+# .Lbadpage ends the program when a check of AETHER_GCSTRESS=1 fails: a
+# kept free page that is not zero, or a page left .Lfreed.
+.Lbadpage:
+	andq	$-16, %rsp		# for aether.write; the program ends here
+	leaq	.Lbadpagemsg(%rip), %rsi
+	movl	$.Lbadpagelen, %edx
+	call	aether.write
+	movl	$231, %eax		# exit_group
+	movl	$2, %edi
+	syscall
+	hlt				# not reached
+
 	.section	.rodata
 .Loommsg:
 	.ascii	"fatal error: runtime: out of memory\n"
 	.set	.Loomlen, .-.Loommsg
+.Lbadpagemsg:
+	.ascii	"fatal error: aether: bad free page\n"
+	.set	.Lbadpagelen, .-.Lbadpagemsg
 	.p2align	3
 # The size of each class: by 16 bytes to 256, then by quarters of a power
 # of two to 4096.

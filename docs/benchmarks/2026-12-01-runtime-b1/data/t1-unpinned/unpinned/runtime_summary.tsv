@@ -1,0 +1,93 @@
+workload	category	variant	n	wall median ms	wall Q1	wall Q3	wall min	wall max	outliers	cpu median ms
+c01_spawn/10000	concurrency	aether	15	17.023	16.567	20.182	16.065	25.100	0	16.938
+c01_spawn/10000	concurrency	gc	15	7.862	7.503	8.394	7.165	8.459	0	23.233
+c01_spawn/100000	concurrency	aether	15	128.092	125.838	131.513	122.875	136.623	0	127.534
+c01_spawn/100000	concurrency	gc	15	45.327	44.811	45.868	43.679	47.413	0	217.229
+c01_spawn/1000000	concurrency	aether	15	1216.837	1205.268	1227.646	1154.887	1234.578	0	1214.342
+c01_spawn/1000000	concurrency	gc	15	422.426	418.748	425.162	417.836	441.249	0	2311.815
+c02_pingpong/10000	concurrency	aether	15	2.073	1.966	2.313	1.892	2.471	0	1.847
+c02_pingpong/10000	concurrency	gc	15	4.709	4.356	4.988	4.229	5.573	0	5.222
+c02_pingpong/100000	concurrency	aether	15	15.474	15.079	15.985	14.711	16.575	0	15.148
+c02_pingpong/100000	concurrency	gc	15	28.578	27.908	28.930	26.970	29.977	0	34.191
+c02_pingpong/1000000	concurrency	aether	15	139.668	137.635	140.751	135.013	144.782	0	138.888
+c02_pingpong/1000000	concurrency	gc	15	263.028	261.977	264.704	259.307	268.968	0	316.037
+c03_buffered/100000	concurrency	aether	15	3.233	3.135	3.582	2.972	3.749	0	3.079
+c03_buffered/100000	concurrency	gc	15	5.347	5.004	5.467	4.831	5.749	0	6.013
+c03_buffered/1000000	concurrency	aether	15	26.527	26.273	27.377	25.067	28.827	0	26.248
+c03_buffered/1000000	concurrency	gc	15	33.543	32.900	34.278	32.365	34.887	0	38.537
+c03_buffered/10000000	concurrency	aether	15	260.000	257.949	268.424	255.336	278.522	0	258.779
+c03_buffered/10000000	concurrency	gc	15	314.983	312.917	316.511	310.610	318.922	0	360.941
+c04_select/10000	concurrency	aether	15	3.066	3.024	3.170	2.962	3.867	1	2.860
+c04_select/10000	concurrency	gc	15	5.411	5.235	5.754	4.966	6.080	0	6.570
+c04_select/100000	concurrency	aether	15	24.363	23.826	25.052	23.604	32.755	1	24.122
+c04_select/100000	concurrency	gc	15	37.282	36.862	37.481	36.434	38.775	0	47.302
+c04_select/1000000	concurrency	aether	15	225.530	223.726	227.383	221.951	232.835	0	225.402
+c04_select/1000000	concurrency	gc	15	342.621	341.459	346.016	336.068	350.159	0	438.389
+c05_sieve/300	concurrency	aether	15	8.540	8.367	8.709	8.267	12.152	1	8.310
+c05_sieve/300	concurrency	gc	15	5.231	5.017	5.391	4.831	6.207	0	17.938
+c05_sieve/1000	concurrency	aether	15	83.877	81.907	85.549	80.774	91.492	0	83.287
+c05_sieve/1000	concurrency	gc	15	19.868	19.107	20.436	18.476	22.096	0	221.435
+c05_sieve/3000	concurrency	aether	15	1126.072	1068.122	1184.816	1028.096	1208.446	0	1129.989
+c05_sieve/3000	concurrency	gc	15	141.246	138.615	148.863	135.725	165.911	0	2124.677
+c06_parallel/4000000	concurrency	aether	15	7.403	7.351	7.662	7.239	8.579	0	7.175
+c06_parallel/4000000	concurrency	gc	15	4.052	3.937	4.285	3.609	4.517	0	11.602
+c06_parallel/40000000	concurrency	aether	15	68.252	67.413	68.594	67.132	71.099	0	67.788
+c06_parallel/40000000	concurrency	gc	15	16.553	13.359	17.125	12.570	18.648	0	91.144
+c06_parallel/200000000	concurrency	aether	15	337.653	336.151	338.923	317.556	347.191	1	336.562
+c06_parallel/200000000	concurrency	gc	15	65.401	63.147	67.571	60.070	74.709	0	451.512
+c07_contend/30000	concurrency	aether	15	1.461	1.382	1.507	1.286	1.774	0	1.223
+c07_contend/30000	concurrency	gc	15	5.848	5.721	5.985	5.270	6.508	0	7.038
+c07_contend/300000	concurrency	aether	15	8.447	8.195	8.612	8.014	8.839	0	8.176
+c07_contend/300000	concurrency	gc	15	40.499	40.202	41.292	38.836	42.963	0	49.008
+c07_contend/3000000	concurrency	aether	15	77.192	76.120	79.498	74.645	81.633	0	76.623
+c07_contend/3000000	concurrency	gc	15	387.733	383.630	389.580	378.855	392.831	0	468.418
+m01_bintrees/12	alloc	aether	15	19.754	19.275	20.914	19.009	22.126	0	19.481
+m01_bintrees/12	alloc	gc	15	18.473	18.115	18.681	17.563	20.499	1	22.404
+m01_bintrees/15	alloc	aether	15	217.294	211.282	218.821	206.719	227.351	0	216.198
+m01_bintrees/15	alloc	gc	15	157.055	156.264	158.967	153.136	160.437	0	265.684
+m01_bintrees/17	alloc	aether	15	1851.938	1821.834	1879.014	1802.975	1924.875	0	1849.643
+m01_bintrees/17	alloc	gc	15	687.144	680.528	692.914	661.857	711.993	0	1574.498
+m02_churn/100	alloc	aether	15	4.869	4.700	4.952	4.495	5.578	0	4.651
+m02_churn/100	alloc	gc	15	6.948	6.833	7.418	6.647	7.932	0	8.844
+m02_churn/1000	alloc	aether	15	46.233	45.596	47.794	44.101	49.130	0	45.874
+m02_churn/1000	alloc	gc	15	40.088	39.442	41.343	38.894	42.480	0	89.151
+m02_churn/10000	alloc	aether	15	482.637	479.911	483.352	475.422	495.415	1	481.721
+m02_churn/10000	alloc	gc	15	335.706	333.162	337.244	328.887	352.591	1	931.318
+m03_liveheap/50000	alloc	aether	15	26.871	25.470	27.748	24.762	29.887	0	26.516
+m03_liveheap/50000	alloc	gc	15	9.758	9.054	10.181	8.493	11.493	0	9.931
+m03_liveheap/200000	alloc	aether	15	264.866	258.987	274.014	252.627	387.492	1	264.738
+m03_liveheap/200000	alloc	gc	15	52.837	51.512	56.338	49.782	59.841	0	61.407
+m03_liveheap/600000	alloc	aether	15	1424.025	1415.527	1433.002	1405.520	1450.140	0	1418.435
+m03_liveheap/600000	alloc	gc	15	436.910	426.094	447.172	421.950	473.261	0	464.252
+
+workload	category	aether/gc wall	95% interval	aether/gc cpu	verdict
+c01_spawn/10000	concurrency	2.165	2.090-2.606	0.729	aether slower
+c01_spawn/100000	concurrency	2.826	2.775-2.892	0.587	aether slower
+c01_spawn/1000000	concurrency	2.881	2.846-2.915	0.525	aether slower
+c02_pingpong/10000	concurrency	0.440	0.412-0.480	0.354	aether faster
+c02_pingpong/100000	concurrency	0.541	0.529-0.559	0.443	aether faster
+c02_pingpong/1000000	concurrency	0.531	0.523-0.536	0.439	aether faster
+c03_buffered/100000	concurrency	0.605	0.581-0.673	0.512	aether faster
+c03_buffered/1000000	concurrency	0.791	0.775-0.813	0.681	aether faster
+c03_buffered/10000000	concurrency	0.825	0.818-0.833	0.717	aether faster
+c04_select/10000	concurrency	0.567	0.547-0.599	0.435	aether faster
+c04_select/100000	concurrency	0.653	0.638-0.674	0.510	aether faster
+c04_select/1000000	concurrency	0.658	0.652-0.663	0.514	aether faster
+c05_sieve/300	concurrency	1.633	1.578-1.694	0.463	aether slower
+c05_sieve/1000	concurrency	4.222	4.089-4.393	0.376	aether slower
+c05_sieve/3000	concurrency	7.972	7.499-8.388	0.532	aether slower
+c06_parallel/4000000	concurrency	1.827	1.749-1.893	0.618	aether slower
+c06_parallel/40000000	concurrency	4.123	3.971-4.897	0.744	aether slower
+c06_parallel/200000000	concurrency	5.163	4.997-5.352	0.745	aether slower
+c07_contend/30000	concurrency	0.250	0.242-0.258	0.174	aether faster
+c07_contend/300000	concurrency	0.209	0.200-0.212	0.167	aether faster
+c07_contend/3000000	concurrency	0.199	0.197-0.205	0.164	aether faster
+m01_bintrees/12	alloc	1.069	1.044-1.132	0.870	aether slower
+m01_bintrees/15	alloc	1.384	1.345-1.395	0.814	aether slower
+m01_bintrees/17	alloc	2.695	2.654-2.725	1.175	aether slower
+m02_churn/100	alloc	0.701	0.655-0.718	0.526	aether faster
+m02_churn/1000	alloc	1.153	1.119-1.182	0.515	aether slower
+m02_churn/10000	alloc	1.438	1.427-1.445	0.517	aether slower
+m03_liveheap/50000	alloc	2.754	2.618-2.987	2.670	aether slower
+m03_liveheap/200000	alloc	5.013	4.666-5.222	4.311	aether slower
+m03_liveheap/600000	alloc	3.259	3.205-3.343	3.055	aether slower

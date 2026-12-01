@@ -76,6 +76,7 @@ new entry. Measurements cited here are recorded in full under
 | D-060 | Preemption at function entries | Accepted |
 | D-061 | A terminal UI over the driver | Accepted |
 | D-062 | Goroutine stacks released when idle for a collection cycle | Accepted |
+| D-063 | Free heap pages kept up to the next cycle's budget | Accepted |
 
 ---
 
@@ -1205,9 +1206,11 @@ interpreter still never frees.
   included.
 - **Heap**: the 64 GiB reservation in 8 KiB pages with a page table; 32 small
   size classes (16–4096 bytes) from free lists, zeroed on allocation; large
-  objects as first-fit runs of free pages, which are always zero (fresh, or
-  released with `MADV_DONTNEED`). Each object has an 8-byte header.
-- **Sweep** rebuilds the free lists and releases empty pages.
+  objects as first-fit runs of free pages, which are always zero (fresh,
+  released with `MADV_DONTNEED`, or zeroed by the sweep, D-063). Each object
+  has an 8-byte header.
+- **Sweep** rebuilds the free lists and frees empty pages; it keeps those up to
+  the next cycle's budget and releases the others (D-063).
 - **Pacing**: a collection starts when bytes allocated since the last reach the
   larger of 4 MiB and the live bytes left (gc's `GOGC=100`), or when no run of
   pages fits.
@@ -1749,6 +1752,52 @@ cycle (gc shrinks stacks; Aether's cannot move). A program that stops
 allocating stops collecting and keeps its free stacks. Tests:
 `TestGoroutineStackReuse` and its control, `TestGoroutineStackRelease` (peak RSS
 with and without the release).
+
+---
+
+## D-063: Free heap pages kept up to the next cycle's budget
+
+**Status:** Accepted (2026-12-01), on the owner's instruction to implement
+optimization B1 of the runtime optimization plan. Amends D-046's sweep, which
+released every free page at every collection.
+
+**Decision.**
+- The sweep's first pass is unchanged except that a page it frees is marked
+  `.Lfreed` (1, never a valid entry) in the page table instead of 0, and
+  nothing is released.
+- A second pass, after the new `.Lnextgc` is set, walks the pages from the
+  lowest. The first free pages, up to `.Lnextgc` bytes (the most the next cycle
+  can allocate before it collects), are kept: those marked `.Lfreed` are zeroed
+  in place, the others are zero already (fresh, released, or zeroed by an
+  earlier sweep, and not allocated since). Free pages beyond the budget are
+  released with `MADV_DONTNEED`. Every free page is 0 again in the page table,
+  and `.Lhint` is the first free page.
+- Under `AETHER_GCSTRESS=1` the budget is small (8 KiB plus an eighth of the
+  live bytes), every page the sweep freed is first filled with
+  `0xdeadbeefdeadbeef`, each kept page is checked to be zero, and the page table
+  to hold no `.Lfreed`; a failure is `fatal error: aether: bad free page`.
+
+**Why.** The 2026-12-01 benchmarks: Aether's kernel time on allocating
+workloads is page faults, about 1.5–1.9 µs each (m01, m02, g12, c02), because
+every collection returned the free pages the next cycle immediately faulted in
+again. Releasing and refaulting an 8 KiB page costs 4.0 µs; zeroing a resident
+one 73 ns (measured). The budget is no new constant: it is pacing's. Pages
+already free count against it even when not resident, so the error is always
+toward keeping less; the lowest pages are kept because first fit allocates
+them first. Alternatives: the previous cycle's budget in one pass (keeps a
+dropped heap for a cycle more), releasing only pages idle for a cycle (needs a
+per-page bitmap), lazy zeroing at allocation (changes what a free page means),
+`MADV_FREE` (contents undefined, RSS reported high).
+
+**Consequences.** Resident free heap pages after a collection are at most the
+new `.Lnextgc`, max(live, 4 MiB); peak RSS is reached by a steady cycle anyway.
+A collection's pause adds the zeroing of up to that many bytes and a second walk
+of the page table. As before, a program that stops allocating stops collecting
+and keeps what it has. Tests: `TestHeapPageReuse` (every kind of page reused by
+every other, checked zero, with and without stress) and its control without the
+zeroing, `TestHeapPageSentinelControl`, `TestHeapPageRetention` (minor faults
+with the budget and with none), `TestHeapPageRelease` (peak RSS after the live
+heap drops, with the release and with every page kept).
 
 ---
 

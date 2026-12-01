@@ -1,0 +1,4 @@
+=== RUN   TestBenchCmpMemory
+--- PASS: TestBenchCmpMemory (233.47s)
+PASS
+ok  	github.com/stevenstank/aether/cmd/aether	233.478s
