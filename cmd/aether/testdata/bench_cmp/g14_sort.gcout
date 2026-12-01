@@ -1,0 +1,21 @@
+== size 100000
+exit 0
+stdout 0
+
+stderr 27
+0 8687 268216853 536855515
+
+== size 1000000
+exit 0
+stdout 0
+
+stderr 26
+0 219 268364088 536869191
+
+== size 5000000
+exit 0
+stdout 0
+
+stderr 25
+0 16 268336322 536870686
+

@@ -1,0 +1,41 @@
+=== RUN   TestBenchCmpCompile
+    bench_cmp_compile_test.go:216: c01_spawn done
+    bench_cmp_compile_test.go:216: c02_pingpong done
+    bench_cmp_compile_test.go:216: c03_buffered done
+    bench_cmp_compile_test.go:216: c04_select done
+    bench_cmp_compile_test.go:216: c05_sieve done
+    bench_cmp_compile_test.go:216: c06_parallel done
+    bench_cmp_compile_test.go:216: c07_contend done
+    bench_cmp_compile_test.go:216: g01_intarith done
+    bench_cmp_compile_test.go:216: g02_mandel done
+    bench_cmp_compile_test.go:216: g03_spectral done
+    bench_cmp_compile_test.go:216: g04_loops done
+    bench_cmp_compile_test.go:216: g05_branch done
+    bench_cmp_compile_test.go:216: g06_calls done
+    bench_cmp_compile_test.go:216: g07_dispatch done
+    bench_cmp_compile_test.go:216: g08_recursion done
+    bench_cmp_compile_test.go:216: g09_slices done
+    bench_cmp_compile_test.go:216: g10_structs done
+    bench_cmp_compile_test.go:216: g11_pointers done
+    bench_cmp_compile_test.go:216: g12_strings done
+    bench_cmp_compile_test.go:216: g13_maps done
+    bench_cmp_compile_test.go:216: g14_sort done
+    bench_cmp_compile_test.go:216: g15_matmul done
+    bench_cmp_compile_test.go:216: m01_bintrees done
+    bench_cmp_compile_test.go:216: m02_churn done
+    bench_cmp_compile_test.go:216: m03_liveheap done
+    bench_cmp_compile_test.go:216: s01_empty done
+    bench_cmp_compile_test.go:216: s02_fmt done
+    bench_cmp_compile_test.go:216: scale_funcs_256 done
+    bench_cmp_compile_test.go:216: scale_funcs_1024 done
+    bench_cmp_compile_test.go:216: scale_funcs_4096 done
+    bench_cmp_compile_test.go:216: scale_stmts_256 done
+    bench_cmp_compile_test.go:216: scale_stmts_1024 done
+    bench_cmp_compile_test.go:123: scale_stmts_4096: gc compile still running after 5m0s; killed
+    bench_cmp_compile_test.go:216: scale_stmts_4096 done
+    bench_cmp_compile_test.go:216: scale_nest_256 done
+    bench_cmp_compile_test.go:216: scale_nest_1024 done
+    bench_cmp_compile_test.go:216: scale_nest_4096 done
+--- PASS: TestBenchCmpCompile (2061.64s)
+PASS
+ok  	github.com/stevenstank/aether/cmd/aether	2061.654s

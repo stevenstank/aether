@@ -1,0 +1,21 @@
+== size 100
+exit 0
+stdout 0
+
+stderr 10
+750372 13
+
+== size 1000
+exit 0
+stdout 0
+
+stderr 11
+7504744 64
+
+== size 10000
+exit 0
+stdout 0
+
+stderr 12
+75050000 64
+

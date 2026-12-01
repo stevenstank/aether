@@ -18,8 +18,9 @@ recorded measurements are under [`benchmarks/`](benchmarks/).
   (`benchmarks/2026-11-06-abi/`), so calling-convention changes are timed at
   eight code offsets and judged on the median of the per-offset medians.
 - **Workloads are checked in** (`cmd/aether/testdata/bench*`) and never changed
-  without being renamed. Each has a `.gcout` file with gc's output, and every
-  measured executable must reproduce it exactly.
+  without being renamed. Each has a `.gcout` file with gc's output (for
+  `bench_cmp`, at every size), and every measured executable must reproduce
+  it exactly.
 - **Regressions** beyond the measured noise must be explained. If the cause is
   not established, it is recorded as unresolved, with measurements and
   hypotheses kept apart (as for `b08_ackermann` in D-029).
@@ -114,6 +115,35 @@ run writes `environment.txt` next to its results. Everything except the times is
 byte-identical across runs at the same commit, and `TestBenchBaselineData`
 checks the first two recorded data sets against the current harness.
 
+## Comparison with gc
+
+`bench_cmp_test.go` and `bench_cmp_compile_test.go` compare `aether build`
+with `go build` (`GOAMD64=v1`) on the workloads of
+`cmd/aether/testdata/bench_cmp`, each in one category (int, float, loop,
+branch, call, recursion, slice, struct, pointer, string, map, alloc,
+concurrency, startup). Each workload has a header
+`// bench: category=C sizes=S1,S2,S3` and one line `var size = N`, which the
+harness rewrites per size; `name.gcout` records gc's exit status, stdout,
+and stderr at every size, and every run of either compiler's executable must
+reproduce it. `TestBenchCmpWorkloads`, in the normal suite, checks each at
+its smallest size. The others run only with `AETHER_BENCH_OUT` set:
+
+| Test | Writes |
+|---|---|
+| `TestBenchCmpGcout` | checks `name.gcout` against gc; `-update` rewrites it |
+| `TestBenchCmpRuntime` | `runtime_raw.tsv` (every run: wall, user, system ns) and `runtime_summary.tsv`: per executable the median, quartiles, range, and outliers (beyond 3 IQR, counted, never dropped); per comparison aether/gc of the medians, its 95% bootstrap interval, and a verdict ("slower" if the interval is above 1.02, "faster" if below 0.98, else "inconclusive"). Each of `AETHER_BENCH_RUNS` rounds runs every executable once, start-up workloads 20 times, in an order shuffled from `AETHER_BENCH_SEED` (default 1) |
+| `TestBenchCmpMemory` | peak RSS and minor faults (GNU time) per run, and gc's `runtime.MemStats` after `main` (`gcstats.tsv`); Aether's runtime reports no collection statistics |
+| `TestBenchCmpBinary` | file, loadable, and `.text` bytes |
+| `TestBenchCmpCompile` | Aether's stages in process and `as`, `ld`, and `aether build` as processes; gc's `compile` (with its `-bench` front and back end) and `link` run directly, and `go build`; every row written as measured. A command running longer than `AETHER_BENCH_COMPILE_TIMEOUT` (default 5m) is killed and recorded as a timeout |
+| `TestBenchCmpProfile` | Aether's dynamic instruction counts per workload (the profiler above) |
+
+`AETHER_BENCH_FILTER` (categories or names, comma-separated) limits them.
+`tools/benchcmp.sh OUT [CPU]` runs them in order into subdirectories of a new
+`OUT`, pinned to `CPU` (default 6) except the concurrency and allocation
+workloads, which it also times unpinned so gc can use its threads, and
+records the machine in `OUT/environment.txt`; `AETHER_BENCH_STEPS` selects
+steps. Ratios are always Aether / gc: above 1, Aether is slower.
+
 ## Recorded results
 
 | Directory | What was measured | Used by |
@@ -129,6 +159,7 @@ checks the first two recorded data sets against the current harness.
 | [2026-11-14-aggregates](benchmarks/2026-11-14-aggregates/README.md) | arrays and structs | — |
 | [2026-11-15-heap](benchmarks/2026-11-15-heap/README.md) | memory growth with the bump allocator | — |
 | [2026-11-15-slices](benchmarks/2026-11-15-slices/README.md) | slices | — |
+| [2026-12-01-gc](benchmarks/2026-12-01-gc/README.md) | the whole compiler against gc: run time, memory, concurrency, size, start-up, compile time; bottlenecks and an optimization roadmap | — |
 
 All were measured under WSL2. Later changes (D-058 to D-060) recorded their
 measurements in their decision entries.

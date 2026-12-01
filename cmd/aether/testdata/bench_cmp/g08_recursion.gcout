@@ -1,0 +1,21 @@
+== size 29
+exit 0
+stdout 0
+
+stderr 15
+514229 1572863
+
+== size 34
+exit 0
+stdout 0
+
+stderr 17
+5702887 12582911
+
+== size 38
+exit 0
+stdout 0
+
+stderr 18
+39088169 50331647
+

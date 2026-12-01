@@ -1,0 +1,21 @@
+== size 10000
+exit 0
+stdout 0
+
+stderr 16
+5054720 5078520
+
+== size 100000
+exit 0
+stdout 0
+
+stderr 18
+51143680 51144368
+
+== size 1000000
+exit 0
+stdout 0
+
+stderr 20
+511971328 511462112
+

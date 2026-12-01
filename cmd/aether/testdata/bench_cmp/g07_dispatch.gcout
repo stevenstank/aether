@@ -1,0 +1,21 @@
+== size 3000000
+exit 0
+stdout 0
+
+stderr 17
+15251873 3000000
+
+== size 30000000
+exit 0
+stdout 0
+
+stderr 18
+14698305 30000000
+
+== size 100000000
+exit 0
+stdout 0
+
+stderr 19
+15994525 100000000
+
