@@ -25,7 +25,8 @@
 # callee-saved registers pushed on it, .bss, and the stack of every other
 # live goroutine (D-048, .Lscangs). Then it sweeps: it rebuilds
 # the free lists, frees the pages of small pages with no live object and of
-# dead large objects, and releases them to the kernel. With
+# dead large objects, and releases them to the kernel; then it releases
+# the stacks of goroutine slots free for a whole cycle. With
 # AETHER_GCSTRESS=1 in the environment (aether.gcstress, set by _start),
 # collections are frequent and freed small objects are filled with
 # 0xdeadbeefdeadbeef.
@@ -342,6 +343,7 @@ aether.gc:
 	jmp	1b
 2:	call	.Lspecials
 	call	.Lsweep
+	call	aether.gorelease	# idle goroutine stacks (D-062)
 	popq	%rdi
 	popq	%r15
 	popq	%r14

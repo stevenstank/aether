@@ -75,6 +75,7 @@ new entry. Measurements cited here are recorded in full under
 | D-059 | Cooperative preemption at loop back edges | Accepted |
 | D-060 | Preemption at function entries | Accepted |
 | D-061 | A terminal UI over the driver | Accepted |
+| D-062 | Goroutine stacks released when idle for a collection cycle | Accepted |
 
 ---
 
@@ -1252,8 +1253,9 @@ D-060.
   with `MAP_NORESERVE`, and `MADV_NOHUGEPAGE`), so 131,072 slots. The top 64
   bytes of a slot hold its record (saved `%rsp`, state, free link, limit, top);
   the lowest 4096 bytes are the reserve. No guard pages: the prologue check
-  detects overflow, and one mapping serves every slot. Freed slots release their
-  pages and are reused last in, first out. No free slot is `fatal error:
+  detects overflow, and one mapping serves every slot. Freed slots are reused
+  last in, first out, and keep their pages until a collection finds them idle
+  (D-062). No free slot is `fatal error:
   runtime: cannot allocate goroutine stack`.
 - **Primitives** (`rt/goroutine.s`), IR operations the allocator treats as calls:
   `gonew f` makes a goroutine that will run `f` (no parameters, no results) and
@@ -1712,6 +1714,41 @@ program is left out for the same reason.
 **Consequences.** The TUI changes only when build steps or flags do. Rendering is
 tested on a cell grid; the terminal layer (raw mode, signals) has no automated
 test.
+
+---
+
+## D-062: Goroutine stacks released when idle for a collection cycle
+
+**Status:** Accepted (2026-12-01), on the owner's instruction to implement
+optimization A1 of the runtime optimization plan. Amends D-048's "freed slots
+release their pages".
+
+**Decision.**
+- `goexit` no longer calls `madvise`: the freed slot keeps its pages, is marked
+  (`40(rec)` = 1), and goes on the free list (LIFO, as before).
+- Every collection, after the sweep, calls `aether.gorelease`. If the free list
+  never fell below m slots since the previous collection, its bottom m slots
+  were free for the whole cycle; each of them still marked is released
+  (`MADV_DONTNEED` on all but its top page, which holds the record) and
+  unmarked. The slots reused in the cycle are kept.
+- A live record on the free list is `fatal error: aether: bad goroutine
+  switch`.
+
+**Why.** The 2026-12-01 benchmarks: c01_spawn spent 904 ms of 1,222 in the
+kernel, one 64 MiB `madvise` per goroutine (0.89 µs each, measured), which
+released nothing for goroutines that never left their top page. Nothing reads a
+free slot, and no stack cell is read before it is written (D-021), so old
+contents only reach the conservative collector through live frames: retention,
+never unsafety. A per-exit release of less (64 KiB) still costs 0.57 µs;
+releasing every free slot at each collection costs a call per slot per cycle.
+
+**Consequences.** Resident memory of free stacks is bounded by the slots reused
+in the last cycle, at the depth they reached; peak RSS is unchanged. A slot that
+once went deep and is reused every cycle keeps its deep pages until idle for a
+cycle (gc shrinks stacks; Aether's cannot move). A program that stops
+allocating stops collecting and keeps its free stacks. Tests:
+`TestGoroutineStackReuse` and its control, `TestGoroutineStackRelease` (peak RSS
+with and without the release).
 
 ---
 

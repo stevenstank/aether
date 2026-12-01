@@ -26,6 +26,7 @@ what is supported is in [SEMANTICS.md](SEMANTICS.md).
 | Reliability campaign | Bug-hunting in existing scope; see below | — |
 | 12. Terminal UI | `aether tui`, with mouse support | D-061 |
 | 13. Documentation consolidation | Phase reports, review logs, and experiment diaries removed; each document describes the current compiler; `VISION.md` merged into the README; `aether help` brought up to date | — |
+| 14. Runtime optimization I (in progress) | From the 2026-12-01 comparison with gc: goroutine stacks kept until idle for a collection cycle (A1, done); hysteresis in the sweep's page release (B1, next) | D-062 |
 
 ## Reliability campaign
 
@@ -50,8 +51,9 @@ Items referred to elsewhere:
 
 ## Current state
 
-All planned phases are complete. Aether compiles the subset defined in
-[SEMANTICS.md](SEMANTICS.md); there is no further phase planned.
+Phases 0–13 are complete. Aether compiles the subset defined in
+[SEMANTICS.md](SEMANTICS.md). Phase 14 works through the optimization roadmap
+of `benchmarks/2026-12-01-gc`, starting with the runtime's memory release.
 
 Last validated on 2026-11-28, at the end of Phase 13: the full suite (37
 minutes), `go vet ./...`, and gofmt passed; `TestGorootRun`: 798 of 1,005

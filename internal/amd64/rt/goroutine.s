@@ -13,6 +13,8 @@
 #	16(rec)	the next record on the free list
 #	24(rec)	its stack limit L: the slot's base plus the D-011 reserve
 #	32(rec)	its stack top: rec itself
+#	40(rec)	1 while the slot is free and its pages below the top page may
+#		still be resident, else 0
 #
 # The main goroutine's record is aether.g0, in .bss. aether.gcur is the
 # running goroutine's handle. aether.stacklimit and aether.stacktop always
@@ -22,10 +24,16 @@
 # A goroutine that is not running has pushed %rbx, %rbp, and %r12-%r15 on
 # its own stack below its frames, so everything it holds lies in [its saved
 # %rsp, its top), which the collector scans (heap.s, .Lscangs). A slot is
-# freed only after its goroutine has left it for good: its pages below the
-# top page are released with MADV_DONTNEED, and it is reused last in,
-# first out. There are no guard pages between slots: the prologue check
-# detects overflow (D-009, D-011).
+# freed only after its goroutine has left it for good, and it is reused
+# last in, first out. Freeing keeps its pages (D-062): a release would
+# cost a system call at every goroutine's end. Instead, every collection
+# calls aether.gorelease, which releases the pages below the top page of
+# the free slots that no goroutine took during the whole cycle since the
+# previous collection. Nothing reads a free slot, and a goroutine never
+# reads a stack cell it has not written (D-021), so a reused slot's old
+# contents are harmless; the collector scans only live goroutines' stacks.
+# There are no guard pages between slots: the prologue check detects
+# overflow (D-009, D-011).
 #
 # The three helpers follow the helper interface: they preserve %rbx, %rbp,
 # and %r12-%r15, require %rsp 16-byte aligned at the call, and use at most
@@ -72,6 +80,12 @@ aether.gonew:
 	jz	2f
 	movq	16(%rax), %rcx		# a freed slot
 	movq	%rcx, .Lgfree(%rip)
+	movq	.Lgfreen(%rip), %rcx
+	decq	%rcx
+	movq	%rcx, .Lgfreen(%rip)
+	cmpq	.Lgfreemin(%rip), %rcx
+	jae	3f
+	movq	%rcx, .Lgfreemin(%rip)
 	jmp	3f
 2:	movq	aether.gused(%rip), %rcx
 	cmpq	$.Lnslots, %rcx
@@ -159,16 +173,55 @@ aether.goexit:
 	call	.Ltarget
 	movq	(%rax), %rsp		# on the resumed goroutine's stack
 	movq	$0, 8(%r8)
-	leaq	.Lrec-.Lslot(%r8), %rdi	# the slot's base
+	movq	$1, 40(%r8)		# its pages are kept
+	movq	.Lgfree(%rip), %rcx
+	movq	%rcx, 16(%r8)
+	movq	%r8, .Lgfree(%rip)
+	incq	.Lgfreen(%rip)
+	jmp	.Lpop
+	.size	aether.goexit, .-aether.goexit
+
+# aether.gorelease, called by every collection (heap.s, .Lgc), releases
+# the pages below the top page of each free slot that was on the free list
+# during the whole cycle since the previous call, with MADV_DONTNEED. The
+# free list is a stack: if its length never fell below m in the cycle,
+# its bottom m slots are those, and the others were reused in the cycle,
+# so they are kept for the next. Once released, a slot is not released
+# again until it is reused and freed: the released slots are always the
+# bottom of the list, below every slot freed since, so the walk stops at
+# the first. A live slot on the list is a defect. It clobbers %rax, %rcx,
+# %rdx, %rsi, %rdi, %r8, and %r11, and needs no stack alignment.
+	.globl	aether.gorelease
+	.type	aether.gorelease, @function
+aether.gorelease:
+	movq	.Lgfreen(%rip), %rcx
+	movq	%rcx, %r8
+	subq	.Lgfreemin(%rip), %r8	# the slots reused in the cycle
+	movq	%rcx, .Lgfreemin(%rip)	# the next cycle starts
+	movq	.Lgfree(%rip), %rax
+1:	testq	%rax, %rax
+	jz	3f
+	cmpq	$0, 8(%rax)
+	jne	.Lbad			# a live goroutine's slot
+	testq	%r8, %r8
+	jz	2f
+	decq	%r8			# reused in the cycle: kept
+	movq	16(%rax), %rax
+	jmp	1b
+2:	cmpq	$0, 40(%rax)
+	je	3f			# released already, as are all below
+	movq	$0, 40(%rax)
+	pushq	%rax
+	leaq	.Lrec-.Lslot(%rax), %rdi	# the slot's base
 	movl	$.Lslot-.Lpage, %esi	# all but its top page
 	movl	$4, %edx		# MADV_DONTNEED
 	movl	$28, %eax		# madvise
 	syscall
-	movq	.Lgfree(%rip), %rcx
-	movq	%rcx, 16(%r8)
-	movq	%r8, .Lgfree(%rip)
-	jmp	.Lpop
-	.size	aether.goexit, .-aether.goexit
+	popq	%rax
+	movq	16(%rax), %rax
+	jmp	1b
+3:	ret
+	.size	aether.gorelease, .-aether.gorelease
 
 # .Ltarget makes the goroutine whose handle is in %rdi the running one: it
 # returns its record in %rax, after setting aether.gcur, aether.stacklimit,
@@ -252,6 +305,10 @@ aether.gregion:				# the region's base, or 0
 aether.gused:				# the slots ever used, from the lowest
 	.zero	8
 .Lgfree:				# the free list
+	.zero	8
+.Lgfreen:				# its length
+	.zero	8
+.Lgfreemin:				# its least length since the last release
 	.zero	8
 
 	.section	.note.GNU-stack,"",@progbits

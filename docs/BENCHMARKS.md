@@ -160,6 +160,7 @@ steps. Ratios are always Aether / gc: above 1, Aether is slower.
 | [2026-11-15-heap](benchmarks/2026-11-15-heap/README.md) | memory growth with the bump allocator | — |
 | [2026-11-15-slices](benchmarks/2026-11-15-slices/README.md) | slices | — |
 | [2026-12-01-gc](benchmarks/2026-12-01-gc/README.md) | the whole compiler against gc: run time, memory, concurrency, size, start-up, compile time; bottlenecks and an optimization roadmap | — |
+| [2026-12-01-runtime-a1](benchmarks/2026-12-01-runtime-a1/README.md) | goroutine stacks released when idle (A1) against `4ef67d0` and `2a79c9e`: c01_spawn 0.24× at 1,000,000, now 0.89× gc's time; no other change | D-062 |
 
 All were measured under WSL2. Later changes (D-058 to D-060) recorded their
 measurements in their decision entries.

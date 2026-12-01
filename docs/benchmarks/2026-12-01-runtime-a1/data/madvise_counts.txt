@@ -1,0 +1,6 @@
+t1 c01_spawn  madvise calls: 100012
+t1 c05_sieve  madvise calls: 95
+t1 m02_churn  madvise calls: 490
+ta c01_spawn  madvise calls: 12
+ta c05_sieve  madvise calls: 95
+ta m02_churn  madvise calls: 490
