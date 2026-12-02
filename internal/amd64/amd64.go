@@ -258,6 +258,11 @@ type EmitOptions struct {
 	// ir.VerifyFuncs for any function changed since), so EmitWith does not
 	// again. Without it, EmitWith verifies prog first.
 	Verified bool
+	// Split gives each value live across a call a cell of its own, with
+	// copies to and from it, so that the value can be in a register
+	// between calls (split.go, D-064), as aether build does; it needs
+	// Registers.
+	Split bool
 	// Coalesce gives values the registers that make moves unnecessary
 	// where one is free (preferences in regalloc.go), as aether build
 	// does; it needs Registers. The allocation is checked as without it.
@@ -408,6 +413,15 @@ func emitFunc(b *bytes.Buffer, fi int, f *ir.Func, opts EmitOptions) (Frame, err
 	if opts.ABIR1 {
 		if err := checkR1Entry(f); err != nil {
 			return Frame{}, err
+		}
+	}
+	if opts.Split && opts.Registers && f.SSA && countValues(f) <= maxAllocValues {
+		// On a clone, so that prog is unchanged (split.go, D-064). A split
+		// that takes the function past the allocator's limit is dropped:
+		// without registers, the copies would only cost.
+		g := f.Clone()
+		if SplitCalls(g) > 0 && countValues(g) <= maxAllocValues {
+			f = g
 		}
 	}
 	regs := map[*ir.Instr]int{}
@@ -984,6 +998,18 @@ func (e *emitter) instr(blk *ir.Block, in *ir.Instr) error {
 		op("movq\t%%rbp, %%rsp")
 		op("popq\t%%rbp")
 		op("ret")
+	case ir.Copy:
+		// A split value's cell or one of its registers (split.go, D-064).
+		// Every location holds the canonical 64 bits, whatever the type.
+		src, dst := val(in.Args[0]), res()
+		switch {
+		case src == dst:
+		case isReg(src) || isReg(dst):
+			op("movq\t%s, %s", src, dst)
+		default:
+			op("movq\t%s, %%rax", src)
+			op("movq\t%%rax, %s", dst)
+		}
 	default:
 		return fmt.Errorf("no instruction selection for %s", in.Op)
 	}

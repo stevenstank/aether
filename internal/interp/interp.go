@@ -401,6 +401,8 @@ func run(entry *ir.Func, globals []int64, mem *memory, gs *goroutines, sys *proc
 			if err := mem.move(arg(0), arg(1), arg(2)); err != nil {
 				return 0, fmt.Errorf("interp: func %s: %s: %v", fr.f.Name, in, err)
 			}
+		case ir.Copy:
+			fr.values[in.ID] = arg(0)
 		case ir.PAdd:
 			p, err := mem.padd(arg(0), arg(1))
 			if err != nil {

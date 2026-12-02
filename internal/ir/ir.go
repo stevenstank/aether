@@ -20,6 +20,7 @@ package ir
 import (
 	"fmt"
 	"math"
+	"slices"
 )
 
 // Type is the type of a value or slot.
@@ -357,6 +358,10 @@ const (
 	// is an effect, but not a call: every value keeps its location across
 	// it. Before any SysPreempt, or with none requested, it does nothing.
 	Preempt
+	// Copy produces args[0], of any value type but Tuple, unchanged. Only
+	// the backend makes copies, to give a value a second location (D-064);
+	// lowering never does.
+	Copy
 )
 
 // The system calls of Sys, with their args and value.
@@ -438,6 +443,7 @@ var opNames = [...]string{
 	Addr: "addr", LdM: "ldm", StM: "stm", Alloc: "alloc", PAdd: "padd", Move: "move",
 	FuncAddr: "funcaddr", CallInd: "callind",
 	GoNew: "gonew", GoSwitch: "goswitch", GoExit: "goexit", Sys: "sys", Preempt: "preempt",
+	Copy: "copy",
 }
 
 func (op Op) String() string {
@@ -1019,6 +1025,59 @@ func (f *Func) Phi(b *Block, t Type, pos Pos) *Instr {
 func (phi *Instr) AddIncoming(e Edge, v *Instr) {
 	phi.Edges = append(phi.Edges, e)
 	phi.Args = append(phi.Args, v)
+}
+
+// NewCopy returns a Copy of x, numbered as the next value of f but in no
+// block: the caller places it in a block's Instrs.
+func (f *Func) NewCopy(x *Instr, pos Pos) *Instr {
+	in := &Instr{Op: Copy, Type: x.Type, Args: []*Instr{x}, Pos: pos, ID: f.nextValue}
+	f.nextValue++
+	return in
+}
+
+// Clone returns a copy of f that shares nothing mutable with it: its blocks
+// and instructions are new, and refer to each other as f's do. Slots, memory
+// objects, globals, signatures, and callees are shared, as are the slices
+// of Params and Results.
+func (f *Func) Clone() *Func {
+	g := *f
+	g.Slots = slices.Clone(f.Slots)
+	g.Mems = slices.Clone(f.Mems)
+	g.Blocks = make([]*Block, len(f.Blocks))
+	for i, b := range f.Blocks {
+		g.Blocks[i] = &Block{ID: b.ID, Instrs: make([]*Instr, len(b.Instrs))}
+	}
+	instrs := map[*Instr]*Instr{}
+	for i, b := range f.Blocks {
+		for j, in := range b.Instrs {
+			c := *in
+			g.Blocks[i].Instrs[j] = &c
+			instrs[in] = &c
+		}
+	}
+	for _, b := range g.Blocks {
+		for _, in := range b.Instrs {
+			in.Args = slices.Clone(in.Args)
+			for k, a := range in.Args {
+				if c, ok := instrs[a]; ok {
+					in.Args[k] = c
+				}
+			}
+			in.Targets = slices.Clone(in.Targets)
+			for k, t := range in.Targets {
+				if t != nil && t.ID >= 0 && t.ID < len(f.Blocks) && f.Blocks[t.ID] == t {
+					in.Targets[k] = g.Blocks[t.ID]
+				}
+			}
+			in.Edges = slices.Clone(in.Edges)
+			for k, e := range in.Edges {
+				if e.From != nil && e.From.ID >= 0 && e.From.ID < len(f.Blocks) && f.Blocks[e.From.ID] == e.From {
+					in.Edges[k].From = g.Blocks[e.From.ID]
+				}
+			}
+		}
+	}
+	return &g
 }
 
 // Extract appends result i of call, a Tuple call.

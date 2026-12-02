@@ -187,7 +187,7 @@ or 1, floats as their IEEE bits (`f32` zero-extended).
 | Goroutines | `gonew`, `goswitch`, terminator `goexit` (D-048) |
 | System | `sys` with a closed set of kinds: `exit write read argc argptr arglen envc envptr envlen syscall gc cpufma rand specials ticks preempt` |
 | Output | `print`, `println` |
-| SSA | `phi` |
+| SSA | `phi`; `copy`, made only by the backend (D-064) |
 | Control | terminators `jump`, `branch`, `ret`, `panic K`, `goexit`; `preempt` |
 
 `div`, `rem`, and shifts have preconditions (nonzero divisor, unsigned count)
@@ -279,8 +279,10 @@ The backend reads only IR (a dependency test enforces that it imports no
   dominator-tree preorder over SSA liveness, with spill-everywhere when
   pressure exceeds the 11 allocatable registers (`%rbx`, `%rsi`, `%rdi`,
   `%r8`–`%r15`). No value lives in a register across a call: such values stay
-  in frame cells, which the collector scans. `checkAllocation` verifies every
-  allocation independently.
+  in frame cells, which the collector scans. Before allocation, each value
+  live across a call is split (`split.go`, D-064): a `copy` to its cell after
+  its definition and reloads after calls, so it is in a register between
+  calls. `checkAllocation` verifies every allocation independently.
 - **Instruction selection** (`select.go`, `arith.go`, D-029): immediates as
   operands, compare-and-branch fusion, register forms of arithmetic, jump
   threading. `checkSelection` and `checkArith` verify them.

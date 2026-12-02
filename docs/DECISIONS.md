@@ -77,6 +77,7 @@ new entry. Measurements cited here are recorded in full under
 | D-061 | A terminal UI over the driver | Accepted |
 | D-062 | Goroutine stacks released when idle for a collection cycle | Accepted |
 | D-063 | Free heap pages kept up to the next cycle's budget | Accepted |
+| D-064 | Live ranges split at calls; the `copy` operation | Accepted |
 
 ---
 
@@ -1808,6 +1809,65 @@ zeroing, `TestHeapPageSentinelControl`, `TestHeapPageRetention` (minor faults
 with the budget and with none), `TestHeapPageRelease` (peak RSS after the live
 heap drops, with the release and with every page kept), `TestHeapGrowthRelease`
 (peak RSS of a doubling array, with and without `.Lshed`).
+
+---
+
+## D-064: Live ranges split at calls; the `copy` operation
+
+**Status:** Accepted (2026-12-02), on the owner's instruction to implement
+step 1 of the register-allocation plan. Amends D-026's "a value live across a
+call keeps its cell"; extends the IR (D-025).
+
+**Decision.**
+- **IR.** `vN = copy vM` produces its operand unchanged, of any value type but
+  `tuple`. Only the backend makes copies; lowering never does. The verifier,
+  printer, and interpreter support it.
+- **Split** (`internal/amd64/split.go`, `EmitOptions.Split`, which `aether
+  build` sets). Before allocation, on a clone of each SSA function within the
+  allocator's limit, each value live across an instruction that clobbers
+  registers (D-026's `clobbers`), other than constants, gets a cell value
+  `s = copy v` right after its definition (after its block's φs, or after the
+  entry block's last `param`). Uses that no register version of `v` reaches get
+  a reload `copy s` just before them; a φ operand is read at the end of its
+  edge's source block, before any comparison that selection may fuse into the
+  branch; a block entering a loop `v` is live into reloads at its end, so a loop
+  without calls does not reload in every iteration. Operands of `println` and
+  `print` read `s`.
+- Which version reaches each use is a forward must-analysis per value: on
+  entry to a block, the version every incoming edge carries, or none. The
+  greatest fixed point is sound because the start is fixed, so every version
+  used dominates its uses and no φ is added.
+- A split that takes a function past 2,000 values (D-027) is dropped.
+
+**Unchanged.** No value is in a register across a call: only the cells `s`
+are live across calls, and the allocator keeps them in cells as before. The
+ABIs (D-011, D-030), the runtime, the collector's roots, and
+`checkAllocation`, `checkSelection`, `checkArith`, and `checkR1` are
+unchanged, and check the split code.
+
+**Why.** Cell traffic was 14–36% of executed instructions on 20 of the 27
+workloads of `benchmarks/2026-12-01-gc` (B1 there): a value live across any
+call was read from memory at every use, even in loops without calls (qsort's
+partition loop in g14_sort: 138 frame operands in the function, 12 with the
+split). A copy in the IR keeps one location per value, so the emitter and
+every checker apply unchanged and the split IR runs on the interpreter.
+Alternatives: callee-saved registers (changes ABI-R1, the collector's roots,
+and the goroutine switch); split intervals in the allocator (a location per
+point, which every checker would have to learn).
+
+**Consequences.** A value live across a call costs a store at its definition
+even on paths without a call, and one reload per call region instead of one
+read per use; a single use folded into an instruction becomes a reload and
+the instruction. A loop that calls in every iteration still reloads its
+values after each call, as gc does. Operands of `println` and a φ placed in
+a cell are not yet improved (step 2). Open: with the split, coalescing makes
+2 functions of the S2 suite 1–2 instructions longer, and sharing cells 2
+generated functions 1–3 longer (a φ copy cycle through a shared cell), so
+`TestCoalesceNoLarger` and `TestSharedCellsNoLarger` fail. Tests: `TestSplitCalls`,
+`TestSplitNative`, `TestSplitPartitionLoop`, `TestSplitPlacement`,
+`TestSplitDropsOverLimit` (`internal/amd64`), `TestSplitSuite`
+(`cmd/aether`: every function of the S2 suite and the workloads split,
+verified, and run on the interpreter).
 
 ---
 

@@ -218,7 +218,9 @@ func TestSharedCellsNoLarger(t *testing.T) {
 				if o0 {
 					asm, err = amd64.EmitWith(prog, amd64.EmitOptions{Verified: true, UniqueCells: uniqueCells})
 				} else {
-					asm, err = emitProgramWith(prog, amd64.EmitOptions{Registers: true, Select: true, ABIR1: true, TwoAddress: true, Coalesce: true, UniqueCells: uniqueCells})
+					opts := r1Options
+					opts.UniqueCells = uniqueCells
+					asm, err = emitProgramWith(prog, opts)
 				}
 				if err != nil {
 					t.Fatalf("%s: %v", p.name, err)

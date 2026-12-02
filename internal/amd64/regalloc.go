@@ -13,7 +13,9 @@ package amd64
 //   - a value live across a call (an Aether call, println, print, panic, or
 //     the allocator's alloc)
 //     keeps its cell: under ABI-S0 (D-011) no register survives a call, and
-//     the runtime helpers clobber %rdi and %rsi;
+//     the runtime helpers clobber %rdi and %rsi. With EmitOptions.Split,
+//     such a value has been split first (split.go, D-064), so that only its
+//     cell, a copy, is live across the call;
 //   - an operand of println or print keeps its cell, since the helper
 //     calls between operands clobber registers and the sequence loads each
 //     operand into %rdi;

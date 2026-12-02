@@ -756,6 +756,12 @@ func (v *verifier) signature(bi, i int, in *Instr) {
 		} else {
 			args = []Type{in.Global.Type}
 		}
+	case Copy:
+		want = in.Type
+		if !validType(in.Type) {
+			v.errorf(bi, i, in, "copy has invalid type %s", in.Type)
+		}
+		args = []Type{in.Type}
 	case Extract:
 		// The tuple must be a call in this block (checked with the
 		// operands), so its callee is known.

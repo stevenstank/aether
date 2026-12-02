@@ -634,6 +634,10 @@ func TestBenchCmpBinary(t *testing.T) {
 	writeReport(t, out, "binary.tsv", b.String())
 }
 
+// benchCmpVariant is the compiled variant TestBenchCmpProfile profiles:
+// aether build's.
+var benchCmpVariant = "split"
+
 // TestBenchCmpProfile counts, at each workload's smallest size, the
 // instructions Aether's executable runs, with the profiler of
 // bench_profile_test.go: in total, per instruction executed the memory
@@ -645,6 +649,10 @@ func TestBenchCmpBinary(t *testing.T) {
 // profiler builds single files without imports. gc has no counterpart:
 // WSL2 exposes no hardware counters.
 func TestBenchCmpProfile(t *testing.T) {
+	if v := os.Getenv("AETHER_BENCH_VARIANT"); v != "" {
+		// Another compiled variant of benchEmit, to compare with.
+		benchCmpVariant = v
+	}
 	out := benchOut(t)
 	var b strings.Builder
 	b.WriteString("workload\tinstructions\tcell mem ops\tconvention mem ops\tother mem ops\tcalls\thelper calls\tcell share\ttop IR ops by instructions\n")
@@ -658,7 +666,7 @@ func TestBenchCmpProfile(t *testing.T) {
 			t.Fatalf("%s: the profiler needs a program that writes only stderr and exits 0", w.name)
 		}
 		name := cmpID(w.name, n)
-		prog, asm := benchEmit(t, w.name+".go", w.at(n), "copy")
+		prog, asm := benchEmit(t, w.name+".go", w.at(n), benchCmpVariant)
 		d, _, _ := profile(t, prog, asm, filepath.Join(t.TempDir(), "prof"), []byte(want.stderr))
 		type opCount struct {
 			op string
