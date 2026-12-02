@@ -240,8 +240,10 @@ aether.alloc:
 	.size	.Lpagesgc, .-.Lpagesgc
 
 # .Lpages returns in %rax the first of %rdi free pages in a row, first fit
-# from .Lhint, raising .Lhigh if the run reaches it, or -1. It preserves
-# %rdi, %rsi, %rdx, and %r8.
+# from .Lhint, raising .Lhigh if the run reaches it, or -1. Before the
+# first raise after a collection that kept free pages, it releases every
+# free page (.Lshed): they did not fit. It preserves %rdi, %rsi, %rdx, and
+# %r8.
 	.type	.Lpages, @function
 .Lpages:
 	movq	.Lpt(%rip), %r9
@@ -270,7 +272,10 @@ aether.alloc:
 6:	leaq	(%rax,%rdi), %rcx
 	cmpq	$.Lmaxpages, %rcx
 	ja	7f
-	movq	%rcx, .Lhigh(%rip)
+	cmpq	$0, .Lkept(%rip)
+	je	9f
+	call	.Lshed			# the heap grows past the pages kept
+9:	movq	%rcx, .Lhigh(%rip)
 5:	cmpq	.Lhint(%rip), %rax
 	jne	8f
 	leaq	(%rax,%rdi), %rcx
@@ -654,14 +659,16 @@ aether.setspecials:
 # are released to the kernel. It sets .Lhint to the first free page. With
 # AETHER_GCSTRESS=1, every page .Lsweep freed is first filled with
 # 0xdeadbeefdeadbeef, each kept page is checked to be zero, and the page
-# table to hold no .Lfreed; a failed check is fatal. %r12 is the page,
-# %r13 .Lhigh, %r14 the budget's pages left, %rbp the first of the free
+# table to hold no .Lfreed; a failed check is fatal. It sets .Lkept to the
+# pages counted against the budget. %r12 is the page, %r13 .Lhigh, %r14
+# the budget's pages left, %r10 the budget, %rbp the first of the free
 # pages before %r12 to release, or -1.
 	.type	.Lretain, @function
 .Lretain:
 	addq	$.Lpage-1, %rax
 	shrq	$13, %rax
 	movq	%rax, %r14		# the budget, in pages
+	movq	%rax, %r10
 	movq	%r13, .Lhint(%rip)
 	xorl	%r12d, %r12d
 	movq	$-1, %rbp
@@ -717,6 +724,8 @@ aether.setspecials:
 8:	addq	%rcx, %r12
 	jmp	1b
 9:	call	.Lflush
+	subq	%r14, %r10
+	movq	%r10, .Lkept(%rip)
 	cmpq	$0, aether.gcstress(%rip)
 	je	11f
 	xorl	%r12d, %r12d
@@ -728,6 +737,58 @@ aether.setspecials:
 	jmp	10b
 11:	ret
 	.size	.Lretain, .-.Lretain
+
+# .Lshed releases every free page below .Lhigh to the kernel, and sets
+# .Lkept to 0: the heap is about to grow, so what the last collection kept
+# did not fit (D-063). It preserves every register.
+	.type	.Lshed, @function
+.Lshed:
+	pushq	%rax
+	pushq	%rcx
+	pushq	%rdx
+	pushq	%rsi
+	pushq	%rdi
+	pushq	%r8
+	pushq	%r9
+	pushq	%r10
+	pushq	%r11
+	movq	$0, .Lkept(%rip)
+	movq	.Lpt(%rip), %r9
+	movq	.Lhigh(%rip), %r10
+	xorl	%r8d, %r8d		# the page
+1:	cmpq	%r10, %r8
+	jae	9f
+	cmpq	$0, (%r9,%r8,8)
+	je	2f
+	incq	%r8
+	jmp	1b
+2:	movq	%r8, %rcx		# a run of free pages from %rcx
+3:	incq	%r8
+	cmpq	%r10, %r8
+	jae	4f
+	cmpq	$0, (%r9,%r8,8)
+	je	3b
+4:	movq	%rcx, %rdi
+	shlq	$13, %rdi
+	addq	.Lbase(%rip), %rdi
+	movq	%r8, %rsi
+	subq	%rcx, %rsi
+	shlq	$13, %rsi
+	movl	$4, %edx		# MADV_DONTNEED
+	movl	$28, %eax		# madvise
+	syscall
+	jmp	1b
+9:	popq	%r11
+	popq	%r10
+	popq	%r9
+	popq	%r8
+	popq	%rdi
+	popq	%rsi
+	popq	%rdx
+	popq	%rcx
+	popq	%rax
+	ret
+	.size	.Lshed, .-.Lshed
 
 # .Lflush releases the free pages from %rbp to %r12, if %rbp is not -1, to
 # the kernel, which will read them as zero. It clobbers %rax, %rcx, %rdx,
@@ -796,6 +857,8 @@ aether.setspecials:
 .Lallocated:				# bytes allocated since the last collection
 	.zero	8
 .Lnextgc:
+	.zero	8
+.Lkept:					# pages the last collection kept, until the heap grows
 	.zero	8
 .Lspecialtab:				# package runtime's specialTable, or 0
 	.zero	8

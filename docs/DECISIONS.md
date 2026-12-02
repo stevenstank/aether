@@ -1776,6 +1776,10 @@ released every free page at every collection.
   live bytes), every page the sweep freed is first filled with
   `0xdeadbeefdeadbeef`, each kept page is checked to be zero, and the page table
   to hold no `.Lfreed`; a failure is `fatal error: aether: bad free page`.
+- **Amended (2026-12-02), on the owner's approval of adjustment X:** when the
+  heap must grow (`.Lpages` raises `.Lhigh`) and the last collection kept free
+  pages, every free page is first released (`.Lshed`), once per cycle: the
+  kept pages did not fit the request.
 
 **Why.** The 2026-12-01 benchmarks: Aether's kernel time on allocating
 workloads is page faults, about 1.5–1.9 µs each (m01, m02, g12, c02), because
@@ -1790,14 +1794,20 @@ per-page bitmap), lazy zeroing at allocation (changes what a free page means),
 `MADV_FREE` (contents undefined, RSS reported high).
 
 **Consequences.** Resident free heap pages after a collection are at most the
-new `.Lnextgc`, max(live, 4 MiB); peak RSS is reached by a steady cycle anyway.
+new `.Lnextgc`, max(live, 4 MiB), and are released when the heap grows past
+them. Without that amendment, g13_maps/2,000,000 peaked 12.5% higher than
+before: its map index arrays double, each larger than every free run below,
+so no kept page was ever reused (traced: `benchmarks/2026-12-02-runtime-b1x`).
+A program that grows the heap with large objects while churning small ones
+pays, in that cycle, the faults it paid before D-063.
 A collection's pause adds the zeroing of up to that many bytes and a second walk
 of the page table. As before, a program that stops allocating stops collecting
 and keeps what it has. Tests: `TestHeapPageReuse` (every kind of page reused by
 every other, checked zero, with and without stress) and its control without the
 zeroing, `TestHeapPageSentinelControl`, `TestHeapPageRetention` (minor faults
 with the budget and with none), `TestHeapPageRelease` (peak RSS after the live
-heap drops, with the release and with every page kept).
+heap drops, with the release and with every page kept), `TestHeapGrowthRelease`
+(peak RSS of a doubling array, with and without `.Lshed`).
 
 ---
 

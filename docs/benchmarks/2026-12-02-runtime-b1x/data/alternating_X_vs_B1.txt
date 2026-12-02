@@ -1,0 +1,11 @@
+alternating B1/X, 21 pairs each, CPU 6; wall ms medians, X/B1 with 95% bootstrap interval, sys ms medians
+c01_spawn-100000         B1     33.2 X     32.4  X/B1 0.978 (0.956-1.044) inconcl.  sys     8     8
+c01_spawn-1000000        B1    256.7 X    256.7  X/B1 1.000 (0.976-1.048) inconcl.  sys     8     8
+c05_sieve-1000           B1     77.5 X     76.3  X/B1 0.984 (0.942-1.034) inconcl.  sys     8     8
+g12_strings-5000000      B1    400.2 X    394.9  X/B1 0.987 (0.975-1.004) inconcl.  sys    12    12
+g13_maps-100000          B1     20.8 X     20.8  X/B1 0.999 (0.979-1.023) inconcl.  sys     4     8
+g15_matmul-400           B1    115.5 X    114.7  X/B1 0.993 (0.980-1.002) inconcl.  sys     4     4
+m01_bintrees-15          B1    181.0 X    180.2  X/B1 0.996 (0.959-1.028) inconcl.  sys     4     4
+m01_bintrees-17          B1   1765.5 X   1768.4  X/B1 1.002 (0.996-1.006) inconcl.  sys    24    28
+m02_churn-10000          B1    423.5 X    428.7  X/B1 1.012 (1.001-1.019) inconcl.  sys    44    44
+m03_liveheap-600000      B1   1603.9 X   1596.4  X/B1 0.995 (0.977-1.019) inconcl.  sys    44    44

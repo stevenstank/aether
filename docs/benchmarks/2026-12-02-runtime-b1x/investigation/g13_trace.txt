@@ -1,0 +1,68 @@
+===== trace-ta.bin
+  ext      8 pages at     22 (high was 22)
+  ext     16 pages at     35 (high was 35)
+  ext      9 pages at     51 (high was 51)
+  ext     32 pages at     60 (high was 60)
+  ext     17 pages at     92 (high was 92)
+  ext     64 pages at    109 (high was 109)
+  ext     33 pages at    173 (high was 173)
+  ext    128 pages at    206 (high was 206)
+  ext     65 pages at    334 (high was 334)
+  ext    254 pages at    399 (high was 399)
+pre  high    5224K nextgc    4096K alloc    5185K | free       0K resident       0K | small     48K res     48K | large    5176K res    3088K | total res    3136K | largest free runs (page,len) []
+post high    5224K nextgc    4096K alloc       0K | free    1128K resident       0K | small      8K res      8K | large    4088K res    4080K | total res    4088K | largest free runs (page,len) [(1, 108), (173, 33)]
+  ext    129 pages at    653 (high was 653)
+  ext    503 pages at    782 (high was 782)
+pre  high   10280K nextgc    4096K alloc    5056K | free    1128K resident       0K | small      8K res      8K | large    9144K res    5108K | total res    5116K | largest free runs (page,len) [(1, 108), (173, 33)]
+post high   10280K nextgc    8112K alloc       0K | free    2160K resident       0K | small      8K res      8K | large    8112K res    8104K | total res    8112K | largest free runs (page,len) [(1, 205), (334, 65)]
+  ext    257 pages at   1285 (high was 1285)
+  ext    988 pages at   1542 (high was 1542)
+pre  high   20240K nextgc    8112K alloc    9960K | free    2160K resident       0K | small      8K res      8K | large   18072K res   10156K | total res   10164K | largest free runs (page,len) [(1, 205), (334, 65)]
+post high   20240K nextgc   16016K alloc       0K | free    4216K resident       0K | small      8K res      8K | large   16016K res   16008K | total res   16016K | largest free runs (page,len) [(1, 398), (653, 129)]
+  ext    513 pages at   2530 (high was 2530)
+  ext   1898 pages at   3043 (high was 3043)
+pre  high   39528K nextgc   16016K alloc   19288K | free    4216K resident       0K | small      8K res      8K | large   35304K res   20112K | total res   20120K | largest free runs (page,len) [(1, 398), (653, 129)]
+post high   39528K nextgc   31216K alloc       0K | free    8304K resident       0K | small      8K res      8K | large   31216K res   31212K | total res   31220K | largest free runs (page,len) [(1, 781), (1285, 257)]
+  ext   1025 pages at   4941 (high was 4941)
+  ext   3454 pages at   5966 (high was 5966)
+pre  high   75360K nextgc   31216K alloc   35832K | free    8304K resident       0K | small      8K res      8K | large   67048K res   39408K | total res   39416K | largest free runs (page,len) [(1, 781), (1285, 257)]
+post high   75360K nextgc   58920K alloc       0K | free   16432K resident       0K | small      8K res      8K | large   58920K res   58912K | total res   58920K | largest free runs (page,len) [(1, 1541), (2530, 513)]
+  ext   2049 pages at   9420 (high was 9420)
+  ext   5277 pages at  11469 (high was 11469)
+  ext   4097 pages at  16746 (high was 16746)
+pre  high  166744K nextgc   58920K alloc   91384K | free   16432K resident       0K | small      8K res      8K | large  150304K res  131752K | total res  131760K | largest free runs (page,len) [(1, 1541), (2530, 513)]
+post high  166744K nextgc   74992K alloc       0K | free   91744K resident       0K | small      8K res      8K | large   74992K res   74988K | total res   74996K | largest free runs (page,len) [(1, 11468)]
+===== trace-tb.bin
+  ext      8 pages at     22 (high was 22)
+  ext     16 pages at     35 (high was 35)
+  ext      9 pages at     51 (high was 51)
+  ext     32 pages at     60 (high was 60)
+  ext     17 pages at     92 (high was 92)
+  ext     64 pages at    109 (high was 109)
+  ext     33 pages at    173 (high was 173)
+  ext    128 pages at    206 (high was 206)
+  ext     65 pages at    334 (high was 334)
+  ext    254 pages at    399 (high was 399)
+pre  high    5224K nextgc    4096K alloc    5185K | free       0K resident       0K | small     48K res     48K | large    5176K res    3088K | total res    3136K | largest free runs (page,len) []
+post high    5224K nextgc    4096K alloc       0K | free    1128K resident    1128K | small      8K res      8K | large    4088K res    4080K | total res    5216K | largest free runs (page,len) [(1, 108), (173, 33)]
+  ext    129 pages at    653 (high was 653)
+  ext    503 pages at    782 (high was 782)
+pre  high   10280K nextgc    4096K alloc    5056K | free    1128K resident    1128K | small      8K res      8K | large    9144K res    5108K | total res    6244K | largest free runs (page,len) [(1, 108), (173, 33)]
+post high   10280K nextgc    8112K alloc       0K | free    2160K resident    2160K | small      8K res      8K | large    8112K res    8104K | total res   10272K | largest free runs (page,len) [(1, 205), (334, 65)]
+  ext    257 pages at   1285 (high was 1285)
+  ext    988 pages at   1542 (high was 1542)
+pre  high   20240K nextgc    8112K alloc    9960K | free    2160K resident    2160K | small      8K res      8K | large   18072K res   10156K | total res   12324K | largest free runs (page,len) [(1, 205), (334, 65)]
+post high   20240K nextgc   16016K alloc       0K | free    4216K resident    4216K | small      8K res      8K | large   16016K res   16008K | total res   20232K | largest free runs (page,len) [(1, 398), (653, 129)]
+  ext    513 pages at   2530 (high was 2530)
+  ext   1898 pages at   3043 (high was 3043)
+pre  high   39528K nextgc   16016K alloc   19288K | free    4216K resident    4216K | small      8K res      8K | large   35304K res   20112K | total res   24336K | largest free runs (page,len) [(1, 398), (653, 129)]
+post high   39528K nextgc   31216K alloc       0K | free    8304K resident    8304K | small      8K res      8K | large   31216K res   31212K | total res   39524K | largest free runs (page,len) [(1, 781), (1285, 257)]
+  ext   1025 pages at   4941 (high was 4941)
+  ext   3454 pages at   5966 (high was 5966)
+pre  high   75360K nextgc   31216K alloc   35832K | free    8304K resident    8304K | small      8K res      8K | large   67048K res   39408K | total res   47720K | largest free runs (page,len) [(1, 781), (1285, 257)]
+post high   75360K nextgc   58920K alloc       0K | free   16432K resident   16432K | small      8K res      8K | large   58920K res   58912K | total res   75352K | largest free runs (page,len) [(1, 1541), (2530, 513)]
+  ext   2049 pages at   9420 (high was 9420)
+  ext   5277 pages at  11469 (high was 11469)
+  ext   4097 pages at  16746 (high was 16746)
+pre  high  166744K nextgc   58920K alloc   91384K | free   16432K resident   16432K | small      8K res      8K | large  150304K res  131752K | total res  148192K | largest free runs (page,len) [(1, 1541), (2530, 513)]
+post high  166744K nextgc   74992K alloc       0K | free   91744K resident   75000K | small      8K res      8K | large   74992K res   74988K | total res  149996K | largest free runs (page,len) [(1, 11468)]

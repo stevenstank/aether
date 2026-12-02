@@ -1,0 +1,19 @@
+=== RUN   TestBenchCmpRuntime
+    bench_cmp_test.go:341: round 0 done after 14s
+    bench_cmp_test.go:341: round 1 done after 28s
+    bench_cmp_test.go:341: round 2 done after 42s
+    bench_cmp_test.go:341: round 3 done after 56s
+    bench_cmp_test.go:341: round 4 done after 1m11s
+    bench_cmp_test.go:341: round 5 done after 1m25s
+    bench_cmp_test.go:341: round 6 done after 1m39s
+    bench_cmp_test.go:341: round 7 done after 1m53s
+    bench_cmp_test.go:341: round 8 done after 2m7s
+    bench_cmp_test.go:341: round 9 done after 2m21s
+    bench_cmp_test.go:341: round 10 done after 2m35s
+    bench_cmp_test.go:341: round 11 done after 2m49s
+    bench_cmp_test.go:341: round 12 done after 3m4s
+    bench_cmp_test.go:341: round 13 done after 3m18s
+    bench_cmp_test.go:341: round 14 done after 3m33s
+--- PASS: TestBenchCmpRuntime (228.59s)
+PASS
+ok  	github.com/stevenstank/aether/cmd/aether	228.591s

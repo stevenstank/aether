@@ -1,0 +1,12 @@
+# B1 (traced), largest sizes: collections and heap extensions (ext.py)
+c01_spawn                gcs    38 extensions    526 pages extended     526, in the second half of the cycles      0
+c02_pingpong             gcs    30 extensions    515 pages extended     515, in the second half of the cycles      0
+c04_select               gcs    38 extensions    516 pages extended     516, in the second half of the cycles      0
+c05_sieve                gcs    69 extensions    589 pages extended     589, in the second half of the cycles     23
+g09_slices               gcs     2 extensions     23 pages extended   28613, in the second half of the cycles  16405
+g12_strings              gcs   158 extensions    525 pages extended     525, in the second half of the cycles      0
+g13_maps                 gcs     6 extensions     35 pages extended   20843, in the second half of the cycles  18313
+g14_sort                 gcs     0 extensions      1 pages extended    4883, in the second half of the cycles   4883
+m01_bintrees             gcs   108 extensions   2981 pages extended    2981, in the second half of the cycles    924
+m02_churn                gcs   101 extensions   1542 pages extended    1542, in the second half of the cycles      2
+m03_liveheap             gcs     9 extensions   7649 pages extended    8234, in the second half of the cycles      0

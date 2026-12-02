@@ -162,6 +162,7 @@ steps. Ratios are always Aether / gc: above 1, Aether is slower.
 | [2026-12-01-gc](benchmarks/2026-12-01-gc/README.md) | the whole compiler against gc: run time, memory, concurrency, size, start-up, compile time; bottlenecks and an optimization roadmap | — |
 | [2026-12-01-runtime-a1](benchmarks/2026-12-01-runtime-a1/README.md) | goroutine stacks released when idle (A1) against `4ef67d0` and `2a79c9e`: c01_spawn 0.24× at 1,000,000, now 0.89× gc's time; no other change | D-062 |
 | [2026-12-01-runtime-b1](benchmarks/2026-12-01-runtime-b1/README.md) | free heap pages kept up to the budget (B1) against `4ef67d0`, `2a79c9e`, and A1: page faults down 6–40× on allocating workloads; c01_spawn 0.71× gc's time, m02_churn 0.39×; g13_maps/2,000,000 peak RSS +12.5% | D-063 |
+| [2026-12-02-runtime-b1x](benchmarks/2026-12-02-runtime-b1x/README.md) | B1's g13_maps regression traced (kept pages never reused: each doubled map array outgrows every free run) and fixed by releasing kept pages when the heap grows (X): g13 peak RSS back to A1's 131,868 KiB, all other rows unchanged against B1 | D-063 |
 
 All were measured under WSL2. Later changes (D-058 to D-060) recorded their
 measurements in their decision entries.

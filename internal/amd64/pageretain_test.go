@@ -319,3 +319,89 @@ func TestHeapPageRelease(t *testing.T) {
 		}
 	}
 }
+
+// The shape of doublingProgram: growSteps arrays, from growFirst bytes,
+// each twice the last.
+const (
+	growSteps = 10
+	growFirst = 64 << 10
+	// growBound is between the peak resident memory with the pages kept
+	// released when the heap grows (the last two arrays, 48 MiB, and a
+	// little more) and without (the older arrays kept too, about 64 MiB).
+	growBound = 56 << 20
+	shedCall  = "\tcall\t.Lshed\t\t\t# the heap grows past the pages kept\n"
+)
+
+// doublingProgram grows an array as a map's index does: each step, a
+// function of its own, allocates an array twice the size of the current
+// one, held in the global cur, checks that one word of each 4 KiB of it is
+// zero and writes it, and drops the old one; main collects after each
+// step. Every new array is larger than all the free pages below it, so
+// the heap grows past those the collection kept. It prints the OR of the
+// words read, which must be 0, and the sum of the values written.
+func doublingProgram() (*ir.Program, string) {
+	p := &ir.Program{}
+	main := p.NewFunc("main", "p.go", p1)
+	cur, acc, sum := p.NewGlobal("cur", ir.Ptr, "p.go", p1), p.NewGlobal("acc", ir.I64, "p.go", p1), p.NewGlobal("sum", ir.I64, "p.go", p1)
+	mb := main.Entry()
+	var want int64
+	for k := range growSteps {
+		size := int64(growFirst) << k
+		f := p.NewFunc(fmt.Sprintf("grow%d", k), "p.go", p1)
+		b := f.Entry()
+		f.GStore(b, cur, f.Alloc(b, f.Const(b, size-8, p1), p1), p1)
+		b = loop(f, b, size/4096-1, func(b *ir.Block, i *ir.Instr) *ir.Block {
+			off := f.Binary(b, ir.Mul, i, f.Const(b, 4096, p1), p1)
+			w := f.LdM(b, ir.I64, f.GLoad(b, cur, p1), off, p1)
+			f.GStore(b, acc, f.Binary(b, ir.Or, f.GLoad(b, acc, p1), w, p1), p1)
+			f.StM(b, f.GLoad(b, cur, p1), off, i, p1)
+			f.GStore(b, sum, f.Binary(b, ir.Add, f.GLoad(b, sum, p1), i, p1), p1)
+			return b
+		})
+		f.Ret(b, p1)
+		n := size/4096 - 1
+		want += n * (n - 1) / 2
+		main.Call(mb, f, nil, p1)
+		main.Sys(mb, ir.SysGC, ir.NoType, p1)
+	}
+	main.Println(mb, []*ir.Instr{main.GLoad(mb, acc, p1), main.GLoad(mb, sum, p1)}, p1)
+	main.Ret(mb, p1)
+	return p, fmt.Sprintln(0, want)
+}
+
+// TestHeapGrowthRelease checks that the pages a collection kept are
+// released when the heap grows past them: doublingProgram gives its output
+// with every backend variant, with and without AETHER_GCSTRESS, and its
+// peak resident memory stays below growBound. Its negative control,
+// without the release, must exceed it.
+func TestHeapGrowthRelease(t *testing.T) {
+	rt := runtimeFiles()
+	for _, v := range memVariants {
+		prog, want := doublingProgram()
+		exe := buildVariant(t, prog, v, rt)
+		for _, env := range [][]string{nil, stressEnv} {
+			if out, code := executeEnv(t, exe, env); code != 0 || out != want {
+				t.Errorf("%s %v: exit %d, output %q, want %q", v.name, env, code, out, want)
+			}
+		}
+	}
+	v := memVariants[len(memVariants)-1]
+	for _, control := range []bool{false, true} {
+		rt := runtimeFiles()
+		if control {
+			rt = patchHeap(t, shedCall, "")
+		}
+		prog, want := doublingProgram()
+		out, rss, _ := usage(t, buildVariant(t, prog, v, rt))
+		t.Logf("control %v: peak resident memory %d KiB", control, rss>>10)
+		if out != want {
+			t.Errorf("control %v: output %q, want %q", control, out, want)
+		}
+		if !control && rss > growBound {
+			t.Errorf("peak resident memory %d bytes, above the bound %d", rss, growBound)
+		}
+		if control && rss <= growBound {
+			t.Errorf("control: peak resident memory %d bytes, not above the bound %d without the release", rss, growBound)
+		}
+	}
+}

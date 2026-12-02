@@ -1,0 +1,8 @@
+# g13_maps/2,000,000 with and without its third phase (word counting in a
+# map[string]int), /usr/bin/time, one run each, A1, B1, and B1+X builds.
+A1  full      maxrss 131864 KiB minflt 85848
+A1  nophase3  maxrss 131868 KiB minflt 67648
+B1  full      maxrss 148224 KiB minflt 72309
+B1  nophase3  maxrss 148352 KiB minflt 67671
+X   full      maxrss 131864 KiB minflt 76415
+X   nophase3  maxrss 131864 KiB minflt 67671
