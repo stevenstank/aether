@@ -1,10 +1,12 @@
 package amd64
 
 import (
+	"bytes"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/stevenstank/aether/internal/interp"
 	"github.com/stevenstank/aether/internal/ir"
 )
 
@@ -119,5 +121,74 @@ func TestCheckCellsRejects(t *testing.T) {
 	bad = cellPlan{cells: map[*ir.Instr]int{a: 0, c: 1, phi1: 2, phi2: 2}, n: 3}
 	if err := checkCells(g, bad, nil, 0); err == nil || !strings.Contains(err.Error(), "shares cell 2 with another φ") {
 		t.Errorf("φs in one cell: %v", err)
+	}
+}
+
+// TestShareCellsPhiCycle checks that the φs of a block take no cells that
+// would make the copies on an edge into it a cycle (cycleCells), which
+// costs a move through %rcx. Here the φs P and Q of b3 swap x and y between
+// the edges, with every value in a cell: if P takes x's cell, as the first
+// free one, Q must not take y's. The program must still run.
+func TestShareCellsPhiCycle(t *testing.T) {
+	// x and y are the first values, so they hold the lowest cells, the
+	// first a φ would take once they are dead.
+	p, f := raFunc(2)
+	b0, b1, b2, b3 := f.Entry(), f.NewBlock(), f.NewBlock(), f.NewBlock()
+	x, y := f.Param(b0, 0, p1), f.Param(b0, 1, p1)
+	f.Branch(b0, f.Compare(b0, ir.Lt, x, y, p1), b1, b2, p1)
+	f.Jump(b1, b3, p1)
+	f.Jump(b2, b3, p1)
+	phiP, phiQ := f.Phi(b3, ir.I64, p1), f.Phi(b3, ir.I64, p1)
+	phiP.AddIncoming(ir.Edge{From: b1}, x)
+	phiP.AddIncoming(ir.Edge{From: b2}, y)
+	phiQ.AddIncoming(ir.Edge{From: b1}, y)
+	phiQ.AddIncoming(ir.Edge{From: b2}, x)
+	f.Ret(b3, p1, f.Binary(b3, ir.Sub, phiP, phiQ, p1))
+	splitMain(p, f, [][]int64{{-5, 7}, {4, 2}})
+	if errs := ir.Verify(p); len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	// Every value in a cell, as with no registers.
+	plan := shareCells(f, nil, nil, true, false)
+	if err := checkCells(f, plan, nil, 0); err != nil {
+		t.Fatal(err)
+	}
+	for k := range 2 {
+		// The copies of edge k, as cell to cell; a cycle returns to its
+		// start following them.
+		next := map[int]int{}
+		for _, phi := range []*ir.Instr{phiP, phiQ} {
+			if src, dst := plan.cells[phi.Args[k]], plan.cells[phi]; src != dst {
+				next[src] = dst
+			}
+		}
+		for start := range next {
+			c, cycle := next[start], false
+			for range len(next) {
+				if c == start {
+					cycle = true
+					break
+				}
+				d, ok := next[c]
+				if !ok {
+					break
+				}
+				c = d
+			}
+			if cycle {
+				t.Errorf("the copies on the edge from b%d form a cycle through cell %d: %v", k+1, start, next)
+			}
+		}
+	}
+	var want bytes.Buffer
+	if code, err := interp.Run(p, &want); err != nil || code != 0 {
+		t.Fatalf("interpreter: exit %d, %v", code, err)
+	}
+	asm, err := EmitWith(p, EmitOptions{Registers: true, Select: true, ABIR1: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, code := execute(t, link(t, t.TempDir(), withRuntime(asm)), nil); code != 0 || out != want.String() {
+		t.Errorf("native exit %d, output differs:\n%s", code, diffLine(out, want.String()))
 	}
 }

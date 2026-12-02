@@ -350,7 +350,10 @@ func allocateExcept(f *ir.Func, none valueSet, coalesce bool) (map[*ir.Instr]int
 //   - a φ that the value is an operand of (3 votes): the copy on the edge
 //     becomes a move to itself, which edgeCopies drops. Coloring follows the
 //     dominator tree, so that φ is colored first only when its block
-//     dominates the value's: the edge closes a loop.
+//     dominates the value's: the edge closes a loop. If that φ is a join
+//     colored after the value, the φs it feeds in turn that are colored
+//     already vote the same way (3 votes), so that a chain of φs through a
+//     join to a loop's head agrees (D-064).
 //   - an operand of a φ (2 votes), and the φ's other operands (1 vote), for
 //     the same reason;
 //   - for a param among the first len(argRegs), ABI-R1's register of its
@@ -403,6 +406,14 @@ func preferences(f *ir.Func, regs map[*ir.Instr]int) func(v *ir.Instr) []int {
 		}
 		for _, p := range phisOf[v] {
 			add(p, 3)
+			if _, ok := regs[p]; !ok {
+				// p, a join colored after v, will prefer the φs it feeds
+				// in turn that are colored already, at loop heads: so
+				// does v, so that the whole chain agrees.
+				for _, q := range phisOf[p] {
+					add(q, 3)
+				}
+			}
 		}
 		if v.Op == ir.Phi {
 			for _, a := range v.Args {

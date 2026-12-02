@@ -1860,11 +1860,16 @@ even on paths without a call, and one reload per call region instead of one
 read per use; a single use folded into an instruction becomes a reload and
 the instruction. A loop that calls in every iteration still reloads its
 values after each call, as gc does. Operands of `println` and a φ placed in
-a cell are not yet improved (step 2). Open: with the split, coalescing makes
-2 functions of the S2 suite 1–2 instructions longer, and sharing cells 2
-generated functions 1–3 longer (a φ copy cycle through a shared cell), so
-`TestCoalesceNoLarger` and `TestSharedCellsNoLarger` fail. Tests: `TestSplitCalls`,
+a cell are not yet improved (step 2). Two sources of extra moves that the
+split's φs exposed are avoided: a value feeding a join φ also prefers the registers of the loop φs
+that join feeds (`preferences`), so reloaded loop values return to their
+registers instead of forming a copy cycle on the back edge (b02_primes), and
+a φ takes no cell that would make the parallel copy on an edge into its
+block a cycle (`cycleCells`, amending D-058), which cost a move through
+`%rcx` (gen0141, gen0286). Sharing a cell another φ's operand is read from
+without a cycle stays allowed: it costs nothing. Tests: `TestSplitCalls`,
 `TestSplitNative`, `TestSplitPartitionLoop`, `TestSplitPlacement`,
+`TestShareCellsPhiCycle`,
 `TestSplitDropsOverLimit` (`internal/amd64`), `TestSplitSuite`
 (`cmd/aether`: every function of the S2 suite and the workloads split,
 verified, and run on the interpreter).

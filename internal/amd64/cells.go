@@ -28,9 +28,10 @@ package amd64
 // Every value's operands keep their cells until after its definition, and
 // an operand of a value with no location (a fused comparison) keeps its
 // cell to the end of the block, where the Branch reads it. The φs of a
-// block take distinct cells. checkCells verifies the result independently,
-// and the collector scans the frame conservatively whatever it holds
-// (D-046).
+// block take distinct cells, and none takes a cell that would make the
+// copies on an edge into the block a cycle (cycleCells). checkCells
+// verifies the result independently, and the collector scans the frame
+// conservatively whatever it holds (D-046).
 
 import (
 	"fmt"
@@ -64,8 +65,9 @@ func cellWidth(v *ir.Instr) int {
 type cellSet struct {
 	holder []*ir.Instr
 	first  map[*ir.Instr]int
-	pinned valueSet // values that hold their cells everywhere
-	lo     int      // no cell below lo is free
+	pinned valueSet          // values that hold their cells everywhere
+	regs   map[*ir.Instr]int // the allocation, for cycleCells
+	lo     int               // no cell below lo is free
 }
 
 // take gives v the first run of cellWidth(v) free cells, unless it is
@@ -141,7 +143,7 @@ func shareCells(f *ir.Func, regs map[*ir.Instr]int, none valueSet, r1, unique bo
 		_, ok := regs[v]
 		return !ok && cellWidth(v) > 0
 	}
-	s := &cellSet{first: map[*ir.Instr]int{}, pinned: valueSet{}}
+	s := &cellSet{first: map[*ir.Instr]int{}, pinned: valueSet{}, regs: regs}
 	// In SSA form nothing but params runs before the last one, so a param
 	// with a use is live at each later one's definition anyway; before
 	// promotion, a store of one may come first, and its cell be taken.
@@ -248,7 +250,10 @@ func (s *cellSet) colorBlock(b *ir.Block, need func(*ir.Instr) bool, none valueS
 	}
 	deferred := valueSet{} // operands of values with no location
 	for j, in := range b.Instrs {
-		if need(in) {
+		switch {
+		case in.Op == ir.Phi && need(in):
+			s.takeAvoiding(in, s.cycleCells(b.Instrs[:phis], in))
+		case need(in):
 			s.take(in)
 		}
 		if in.Op == ir.Phi {
@@ -277,6 +282,79 @@ func (s *cellSet) colorBlock(b *ir.Block, need func(*ir.Instr) bool, none valueS
 		if need(in) && !live(in, j) {
 			s.release(in)
 		}
+	}
+}
+
+// copyLoc is where a value is during an edge's copies: a register of
+// allocRegs, or a cell (reg -1).
+type copyLoc struct{ reg, cell int }
+
+// loc returns v's location if it has one yet: none if it is an immediate or
+// a fused comparison, or not colored yet.
+func (s *cellSet) loc(v *ir.Instr) (copyLoc, bool) {
+	if r, ok := s.regs[v]; ok {
+		return copyLoc{r, -1}, true
+	}
+	if c, ok := s.first[v]; ok && v.Type != ir.Tuple {
+		return copyLoc{-1, c}, true
+	}
+	return copyLoc{}, false
+}
+
+// cycleCells returns the cells phi, one of the φs phis of a block, must not
+// take. The copies on an edge into the block are one parallel copy
+// (edgeCopies): if phi took a cell whose old value the other copies move,
+// directly or through other φs' locations, into the location phi's own
+// operand is read from, the copies would form a cycle, which costs a move
+// through %rcx. Those cells are found backward from that location, among
+// the φs and operands with locations already. A cell another φ's operand is
+// read from, with no cycle, only orders the copies and costs nothing, and
+// phi's own operand's cell makes its copy no move at all: both stay allowed.
+func (s *cellSet) cycleCells(phis []*ir.Instr, phi *ir.Instr) []int {
+	var cs []int
+	for k, e := range phi.Edges {
+		src, ok := s.loc(phi.Args[k])
+		if !ok {
+			continue
+		}
+		reach := []copyLoc{src}
+		for i := 0; i < len(reach); i++ {
+			for _, q := range phis {
+				j := slices.Index(q.Edges, e)
+				if q == phi || j < 0 {
+					continue
+				}
+				if d, ok := s.loc(q); !ok || d != reach[i] {
+					continue
+				}
+				if x, ok := s.loc(q.Args[j]); ok && !slices.Contains(reach, x) {
+					reach = append(reach, x)
+					if x.cell >= 0 {
+						cs = append(cs, x.cell)
+					}
+				}
+			}
+		}
+	}
+	return cs
+}
+
+// avoided holds the cells takeAvoiding keeps from take.
+var avoided = &ir.Instr{ID: -1}
+
+// takeAvoiding is take, but v takes none of the cells avoid.
+func (s *cellSet) takeAvoiding(v *ir.Instr, avoid []int) {
+	var marked []int
+	for _, c := range avoid {
+		if c < len(s.holder) && s.holder[c] == nil {
+			s.holder[c] = avoided
+			marked = append(marked, c)
+		}
+	}
+	s.take(v)
+	for _, c := range marked {
+		s.holder[c] = nil
+		s.lo = min(s.lo, c)
 	}
 }
 
