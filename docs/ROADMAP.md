@@ -26,7 +26,7 @@ what is supported is in [SEMANTICS.md](SEMANTICS.md).
 | Reliability campaign | Bug-hunting in existing scope; see below | — |
 | 12. Terminal UI | `aether tui`, with mouse support | D-061 |
 | 13. Documentation consolidation | Phase reports, review logs, and experiment diaries removed; each document describes the current compiler; `VISION.md` merged into the README; `aether help` brought up to date | — |
-| 14. Runtime optimization I (in progress) | From the 2026-12-01 comparison with gc: goroutine stacks kept until idle for a collection cycle (A1, done); free heap pages kept up to the next cycle's budget and released when the heap grows past them (B1 with X, done) | D-062, D-063 |
+| 14. Runtime optimization I | From the 2026-12-01 comparison with gc: goroutine stacks kept until idle for a collection cycle (A1, done); free heap pages kept up to the next cycle's budget and released when the heap grows past them (B1 with X, done) | D-062, D-063 |
 
 ## Reliability campaign
 
@@ -51,18 +51,18 @@ Items referred to elsewhere:
 
 ## Current state
 
-Phases 0–13 are complete. Aether compiles the subset defined in
-[SEMANTICS.md](SEMANTICS.md). Phase 14 works through the optimization roadmap
-of `benchmarks/2026-12-01-gc`, starting with the runtime's memory release.
+Phases 0–14 are complete. Aether compiles the subset defined in
+[SEMANTICS.md](SEMANTICS.md). Phase 14 carried out the runtime memory-release
+items (A1, B1 with X) of the optimization roadmap in `benchmarks/2026-12-01-gc`;
+their measurements are in `benchmarks/2026-12-02-runtime-b1x`.
 
-Last validated on 2026-11-28, at the end of Phase 13: the full suite (37
-minutes), `go vet ./...`, and gofmt passed; `TestGorootRun`: 798 of 1,005
-`// run` tests pass, 207 `unsupported`, 0 bugs. Phase 13 changed only
-documentation and the help text, so fuzzing was not repeated. The last fuzzing
-and practical evaluations, at the end of Phase 12 on the same date:
-`FuzzCheck` (60 s), `FuzzGenerated` (35 min), and `FuzzGC` (10 min), 6 workers
-each, passed; both frozen evaluations passed every case (v1 212 of 212, v2 250
-of 250).
+Last validated on 2026-12-02, at the end of Phase 14: the full suite (41
+minutes), `go vet ./...`, and gofmt passed, after `TestMilestone1`'s list of
+defined symbols gained `aether.gorelease` (added by A1). `FuzzGC` (10 min, 6
+workers) passed on the same date. Phase 14 changed only the runtime's memory
+release, so `FuzzCheck` and `FuzzGenerated` were not repeated; they last
+passed at the end of Phase 12 (2026-11-28), as did both frozen evaluations
+(v1 212 of 212, v2 250 of 250).
 
 **TUI limitations.**
 - It does not run the built program (only `internal/toolchain` starts
