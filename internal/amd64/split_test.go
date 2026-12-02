@@ -14,7 +14,7 @@ import (
 )
 
 // splitOptions are aether build's options, with Split (D-064).
-var splitOptions = EmitOptions{Registers: true, Select: true, ABIR1: true, TwoAddress: true, Coalesce: true, Split: true}
+var splitOptions = EmitOptions{Registers: true, Select: true, ABIR1: true, TwoAddress: true, Coalesce: true, Split: true, FloatRegs: true}
 
 // splitHelper adds g(x) = 3x + 1 to p, a function to call.
 func splitHelper(p *ir.Program) *ir.Func {
@@ -253,6 +253,22 @@ var splitFuncs = map[string]func() (*ir.Program, *ir.Func){
 		f.Ret(b2, p1, f.Binary(b2, ir.Sub, x, f.Const(b2, 1, p1), p1))
 		return p, f
 	},
+	// x := p0*3; if p0 < 0 { g(p0) }; println(x); return p0: x crosses the
+	// call in one arm and is otherwise only printed, at the join, so its
+	// cell must be written where it dominates the println too.
+	"printJoin": func() (*ir.Program, *ir.Func) {
+		p, f := raFunc(1)
+		g := splitHelper(p)
+		b0, b1, b2 := f.Entry(), f.NewBlock(), f.NewBlock()
+		x0 := f.Param(b0, 0, p1)
+		x := f.Binary(b0, ir.Mul, x0, f.Const(b0, 3, p1), p1)
+		f.Branch(b0, f.Compare(b0, ir.Lt, x0, f.Const(b0, 0, p1), p1), b1, b2, p1)
+		f.Call(b1, g, []*ir.Instr{x0}, p1)
+		f.Jump(b1, b2, p1)
+		f.Println(b2, []*ir.Instr{x}, p1)
+		f.Ret(b2, p1, x0)
+		return p, f
+	},
 	// An irreducible cycle, b1 and b2 each entered from b0, calling g in
 	// each, with x := p0*3 live around it: the cell is written where x is
 	// defined. x < 0 runs b0 b1 b2 b3, x > 0 b0 b2 b1 b3, x = 0 b0 b2 b3.
@@ -288,6 +304,7 @@ var splitArgs = map[string][][]int64{
 	"printLoop":    {{0, 3}, {5, 7}},
 	"cold":         {{-4}, {4}},
 	"irreducible":  {{-2}, {0}, {3}},
+	"printJoin":    {{-2}, {5}},
 }
 
 // splitBuild builds the named split test program and verifies it.

@@ -434,7 +434,7 @@ var compiledVariants = []string{"slot", "ssa", "ra", "isel", "abir1", "two", "fo
 // compiledPipeline reports whether variant is one of the default build's
 // pipeline with some of its passes and options: two, fold, dce, or copy.
 func compiledPipeline(variant string) bool {
-	return variant == "two" || variant == "fold" || variant == "dce" || variant == "copy" || variant == "split"
+	return variant == "two" || variant == "fold" || variant == "dce" || variant == "copy" || variant == "split" || variant == "xmm"
 }
 
 // benchPasses are the passes of a compiled variant: none before fold.
@@ -442,7 +442,7 @@ func benchPasses(variant string) []pass {
 	switch variant {
 	case "fold":
 		return []pass{opt.Fold}
-	case "dce", "copy", "split":
+	case "dce", "copy", "split", "xmm":
 		return buildPasses
 	}
 	return nil
@@ -458,11 +458,13 @@ func benchEmit(t *testing.T, name string, src []byte, variant string) (*ir.Progr
 	// isel is ABI-S0 with selection, the baseline of D-030; abir1 is what
 	// aether build produced from D-031, two adds the register forms of
 	// arith.go, fold folds constants (opt.Fold), dce also removes dead code
-	// (opt.DCE), copy also coalesces, and split, which also splits values
-	// live across calls (D-064), is what aether build produces now.
+	// (opt.DCE), copy also coalesces, split also splits values live across
+	// calls (D-064), and xmm, which also keeps F64 values in vector
+	// registers (D-065), is what aether build produces now.
 	if variant == "isel" || variant == "abir1" || compiledPipeline(variant) {
 		opts := amd64.EmitOptions{Registers: true, Select: true, ABIR1: variant != "isel", TwoAddress: compiledPipeline(variant),
-			Coalesce: variant == "copy" || variant == "split", Split: variant == "split"}
+			Coalesce: variant == "copy" || variant == "split" || variant == "xmm",
+			Split:    variant == "split" || variant == "xmm", FloatRegs: variant == "xmm"}
 		if err := optimize(prog, benchPasses(variant)...); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}

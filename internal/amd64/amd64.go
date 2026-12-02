@@ -258,6 +258,9 @@ type EmitOptions struct {
 	// ir.VerifyFuncs for any function changed since), so EmitWith does not
 	// again. Without it, EmitWith verifies prog first.
 	Verified bool
+	// FloatRegs gives F64 values the vector registers %xmm2-%xmm15 instead of
+	// general registers (D-065), as aether build does; it needs Registers.
+	FloatRegs bool
 	// Split gives each value live across a call a cell of its own, with
 	// copies to and from it, so that the value can be in a register
 	// between calls (split.go, D-064), as aether build does; it needs
@@ -434,7 +437,7 @@ func emitFunc(b *bytes.Buffer, fi int, f *ir.Func, opts EmitOptions) (Frame, err
 	}
 	if opts.Registers {
 		var err error
-		if regs, err = allocateExcept(f, none, opts.Coalesce); err != nil {
+		if regs, err = allocateClasses(f, none, opts.Coalesce, opts.FloatRegs); err != nil {
 			return Frame{}, err
 		}
 		if err := checkAllocation(f, regs); err != nil {
@@ -569,7 +572,7 @@ type emitter struct {
 	fi     int // the function's index in the program
 	label  func(*ir.Block) string
 	cells  map[*ir.Instr]int // the cell of each value without a register
-	regs   map[*ir.Instr]int // the register of each value with one, in allocRegs
+	regs   map[*ir.Instr]int // the register of each value with one (regName)
 	tuples map[*ir.Instr]int // each Tuple call's first result cell
 	// slotWord is the frame word of each slot (cells.go).
 	slotWord []int
@@ -591,7 +594,7 @@ func (e *emitter) val(v *ir.Instr) string {
 		}
 	}
 	if r, ok := e.regs[v]; ok {
-		return allocRegs[r]
+		return regName(r)
 	}
 	cell, ok := e.cells[v]
 	if !ok {
@@ -616,7 +619,11 @@ func (e *emitter) instr(blk *ir.Block, in *ir.Instr) error {
 	}
 	switch in.Op {
 	case ir.Const:
-		if in.Const >= math.MinInt32 && in.Const <= math.MaxInt32 {
+		if isXMM(res()) {
+			// No immediate reaches a vector register (D-065).
+			op("movabsq\t$%d, %%rax", in.Const)
+			op("movq\t%%rax, %s", res())
+		} else if in.Const >= math.MinInt32 && in.Const <= math.MaxInt32 {
 			// The 32-bit immediate is sign-extended to 64 bits.
 			op("movq\t$%d, %s", in.Const, res())
 		} else {
@@ -751,6 +758,10 @@ func (e *emitter) instr(blk *ir.Block, in *ir.Instr) error {
 		}
 		e.finish(in, t)
 	case ir.LdM:
+		if dst := val(in); isXMM(dst) {
+			op("movq\t%s, %s", e.memOperand(in), dst) // an F64 (D-065)
+			break
+		}
 		t := e.target(in)
 		ld := ldmOps[in.Type]
 		op("%s\t%s, %s", ld.mnemonic, e.memOperand(in), sized(t, ld.n))

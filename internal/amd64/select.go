@@ -272,7 +272,7 @@ func (e *emitter) fail(err error) {
 // target is the register a sequence for in computes in: its own, or %rax if
 // it lives in a cell. finish completes the sequence.
 func (e *emitter) target(in *ir.Instr) string {
-	if dst := e.val(in); isReg(dst) {
+	if dst := e.val(in); isReg(dst) && !isXMM(dst) {
 		return dst
 	}
 	return "%rax"
@@ -303,6 +303,10 @@ func (e *emitter) selected(blk *ir.Block, in *ir.Instr) bool {
 	switch in.Op {
 	case ir.Const:
 		// Too large for an immediate, or a float constant (selectFunc).
+		if dst := e.val(in); isXMM(dst) && in.Const == 0 {
+			e.op("xorpd\t%s, %s", dst, dst) // +0.0
+			break
+		}
 		if dst := e.val(in); fitsImm(in.Const) && !isReg(dst) {
 			e.op("movq\t$%d, %s", in.Const, dst)
 			break

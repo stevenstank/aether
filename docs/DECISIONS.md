@@ -78,6 +78,7 @@ new entry. Measurements cited here are recorded in full under
 | D-062 | Goroutine stacks released when idle for a collection cycle | Accepted |
 | D-063 | Free heap pages kept up to the next cycle's budget | Accepted |
 | D-064 | Live ranges split at calls; the `copy` operation | Accepted |
+| D-065 | `float64` values in vector registers | Accepted |
 
 ---
 
@@ -1860,8 +1861,9 @@ even on paths without a call, and one reload per call region instead of one
 read per use; a single use folded into an instruction becomes a reload and
 the instruction. A loop that calls in every iteration still reloads its
 values after each call, as gc does. **Step 2** (2026-12-02): operands of
-`println` and `print` are split too, so they are in registers but where
-printed; the cell is written on the dominator path from the definition to
+`println` and `print` that have another use are split too, so they are in
+registers but where printed (one only printed keeps its cell, which the
+print reads anyway); the cell is written on the dominator path from the definition to
 every point needing it, at the least loop depth and of those the latest,
 moved off the definition's block only where every loop containing the new
 block contains the definition, and only in reducible control flow
@@ -1881,6 +1883,57 @@ without a cycle stays allowed: it costs nothing. Tests: `TestSplitCalls`,
 `TestSplitDropsOverLimit` (`internal/amd64`), `TestSplitSuite`
 (`cmd/aether`: every function of the S2 suite and the workloads split,
 verified, and run on the interpreter).
+
+---
+
+## D-065: `float64` values in vector registers
+
+**Status:** Accepted (2026-12-03), on the owner's instruction to implement
+step 3 of the register-allocation plan. Amends D-026 (one register class) and
+D-032 ("values never live in vector registers").
+
+**Decision.**
+- **Class.** With `EmitOptions.FloatRegs`, which `aether build` sets, every
+  F64 value the allocator keeps in a register gets one of `%xmm2`–`%xmm15`, and
+  no other value does. `%xmm0` and `%xmm1` stay scratch. Each class is spilled
+  (by its own pressure, with D-064's weights) and colored on its own;
+  `checkAllocation` tracks both and rejects a vector register for any value
+  but an F64.
+- **F32 stays in general registers.** Scalar single-precision instructions
+  keep a vector register's bits 32–127, so an F32 there would lose its
+  canonical form (the upper 32 bits zero) without a fix-up at each write.
+- **Code** (`float.go`). F64 arithmetic computes in its result's register
+  from the first operand, or from the second if it commutes, the other read
+  from its register or cell; comparisons and conversions read their operands
+  where they are. Constants reach a vector register through `%rax`, or as
+  `xorpd` for +0.0. Every move between a vector register, a general
+  register, and memory is a `movq`, so the parallel copies of φs and of
+  ABI-R1, and its checker, are unchanged.
+- **Runtime.** `aether.preempt` saves and restores the low 64 bits of
+  `%xmm2`–`%xmm15` with the general registers: a `preempt` is not a call, so
+  an F64 stays in its register across it, and the scheduler it calls runs
+  float code. It now uses 240 bytes below `%rsp`, `aether.preemptentry` 248,
+  within the 256 the stack's reserve allows a helper. Nothing else changes:
+  calls, `goswitch`, and the helpers clobber every register (D-026), floats
+  are passed and returned in general registers and the stack as before
+  (D-011, D-030), and the collector scans the saved words as the rest of
+  the stack; no pointer is ever in a vector register.
+
+**Why.** Every float operation moved its operands into `%xmm0`/`%xmm1` and
+its result back: `fmul` alone was 40% of g02_mandel's executed instructions
+(`benchmarks/2026-12-01-gc`, B4). Executed instructions with FloatRegs, against
+Phase 14: g02 −41.8%, g15 −21.2%, g03 −15.5%; workloads without floats
+unchanged. Alternatives: F32 in vector registers too (a zeroing move after
+each operation, for a type Go's numeric code rarely uses); a shared
+register file (floats would compete with integers for 11 registers).
+
+**Consequences.** A `float64` is in a vector register between calls and
+across preemption points. Without the vector registers in
+`aether.preempt`, `testdata/native/preempt_float.go` printed wrong results on
+every run; with them it matches gc. Tests: `TestAllocateFloatRegs`,
+`TestCheckAllocationClasses`, `TestNativeFloatRegs`, `TestNativeFloat` (every
+float operation and gc's edge cases, with FloatRegs), and
+`preempt_float.go` in `TestNativePrograms`.
 
 ---
 

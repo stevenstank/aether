@@ -61,9 +61,11 @@ const (
 
 // splitCandidates returns the values of the SSA function f that splitCalls
 // splits, in value-number order: those live across an instruction that
-// clobbers registers, and the operands of println and print. Constants are
-// left out: selection makes most of them immediates, which need no location
-// (select.go).
+// clobbers registers, and the operands of println and print that have
+// another use, which a register serves better: an operand of println and
+// print alone keeps its cell, which they read anyway (regalloc.go).
+// Constants are left out: selection makes most of them immediates, which
+// need no location (select.go).
 func splitCandidates(f *ir.Func, d *ir.DomTree, lv *liveSets) []*ir.Instr {
 	vs, _ := splitNeeds(f, d, lv)
 	return vs
@@ -80,6 +82,21 @@ func splitNeeds(f *ir.Func, d *ir.DomTree, lv *liveSets) ([]*ir.Instr, map[*ir.I
 			need[v] = append(bs, b)
 		}
 	}
+	// Values with a use other than an operand of println or print, and the
+	// blocks where each value is printed: those read its cell too.
+	other := valueSet{}
+	printed := map[*ir.Instr][]*ir.Block{}
+	for _, b := range f.Blocks {
+		if d.Reachable(b) {
+			for _, x := range b.Instrs {
+				if x.Op != ir.Println && x.Op != ir.Print {
+					for _, a := range x.Args {
+						other[a] = true
+					}
+				}
+			}
+		}
+	}
 	for _, b := range f.Blocks {
 		if !d.Reachable(b) {
 			continue
@@ -90,7 +107,10 @@ func splitNeeds(f *ir.Func, d *ir.DomTree, lv *liveSets) ([]*ir.Instr, map[*ir.I
 			if x.Op == ir.Println || x.Op == ir.Print {
 				for _, a := range x.Args {
 					if splittable(a) {
-						mark(a, b)
+						printed[a] = append(printed[a], b)
+						if other[a] {
+							mark(a, b)
+						}
 					}
 				}
 			}
@@ -107,6 +127,7 @@ func splitNeeds(f *ir.Func, d *ir.DomTree, lv *liveSets) ([]*ir.Instr, map[*ir.I
 	vs := make([]*ir.Instr, 0, len(need))
 	for v := range need {
 		vs = append(vs, v)
+		need[v] = append(need[v], printed[v]...)
 	}
 	slices.SortFunc(vs, func(x, y *ir.Instr) int { return x.ID - y.ID })
 	return vs, need

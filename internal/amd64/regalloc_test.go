@@ -326,7 +326,7 @@ func describe(f *ir.Func, regs map[*ir.Instr]int) string {
 			}
 			loc := "cell"
 			if r, ok := regs[in]; ok {
-				loc = allocRegs[r]
+				loc = regName(r)
 			}
 			fmt.Fprintf(&b, "%s: %s\n", in, loc)
 		}
@@ -362,6 +362,8 @@ func TestCheckAllocationRejects(t *testing.T) {
 				regs[f.Blocks[1].Instrs[0]] = regs[value(f, 0)]
 			}},
 		{"register out of range", "loop", "no register",
+			func(f *ir.Func, regs map[*ir.Instr]int) { regs[value(f, 0)] = numRegs }},
+		{"int in a vector register", "loop", "is in %xmm2",
 			func(f *ir.Func, regs map[*ir.Instr]int) { regs[value(f, 0)] = len(allocRegs) }},
 		{"value of another function", "loop", "not in a reachable block",
 			func(f *ir.Func, regs map[*ir.Instr]int) { regs[&ir.Instr{Op: ir.Const, ID: 3}] = 0 }},

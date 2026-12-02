@@ -17,7 +17,9 @@
 # with every register saved on the goroutine's own stack, where the
 # collector scans them (D-046, D-048): at a Preempt, the program's
 # values may be in any allocatable register, and in %rax, %rcx, and
-# %rdx. No XMM register holds a value across instructions (float.go).
+# %rdx, and an F64 in any of %xmm2-%xmm15 (D-065), which it saves too. The
+# collector scans those words as it scans the rest: a float never holds a
+# pointer, so at worst they keep an object alive that is not.
 #
 # A function of that code also begins with a Preempt, which its prologue
 # makes, so that recursion with no loop is preempted too (D-060). The
@@ -209,7 +211,9 @@ aether.preemptstart:
 
 # aether.preempt is called by a Preempt whose request is set, with %rsp
 # 16-byte aligned at the call. It preserves every general register but
-# %rsp and the flags, and uses 128 bytes below %rsp before the call.
+# %rsp and the flags, and the low 64 bits of %xmm2-%xmm15, where an F64 may
+# be (D-065), and uses 240 bytes below %rsp before the call, within the 256
+# bytes the stack's reserve allows a helper (start.s).
 	.globl	aether.preempt
 	.type	aether.preempt, @function
 aether.preempt:
@@ -228,10 +232,40 @@ aether.preempt:
 	pushq	%r14
 	pushq	%r15
 	pushq	%rbp			# 15 words and the return address: aligned
+	subq	$112, %rsp		# 14 more: still aligned
+	movq	%xmm2, 0(%rsp)
+	movq	%xmm3, 8(%rsp)
+	movq	%xmm4, 16(%rsp)
+	movq	%xmm5, 24(%rsp)
+	movq	%xmm6, 32(%rsp)
+	movq	%xmm7, 40(%rsp)
+	movq	%xmm8, 48(%rsp)
+	movq	%xmm9, 56(%rsp)
+	movq	%xmm10, 64(%rsp)
+	movq	%xmm11, 72(%rsp)
+	movq	%xmm12, 80(%rsp)
+	movq	%xmm13, 88(%rsp)
+	movq	%xmm14, 96(%rsp)
+	movq	%xmm15, 104(%rsp)
 	movq	aether.stacklimit(%rip), %rax	# the guard first (D-060)
 	movq	%rax, aether.stackguard(%rip)
 	movb	$0, aether.preemptreq(%rip)
 	call	*aether.preemptfn(%rip)	# ABI-S0 and ABI-R1 alike: no arguments
+	movq	0(%rsp), %xmm2
+	movq	8(%rsp), %xmm3
+	movq	16(%rsp), %xmm4
+	movq	24(%rsp), %xmm5
+	movq	32(%rsp), %xmm6
+	movq	40(%rsp), %xmm7
+	movq	48(%rsp), %xmm8
+	movq	56(%rsp), %xmm9
+	movq	64(%rsp), %xmm10
+	movq	72(%rsp), %xmm11
+	movq	80(%rsp), %xmm12
+	movq	88(%rsp), %xmm13
+	movq	96(%rsp), %xmm14
+	movq	104(%rsp), %xmm15
+	addq	$112, %rsp
 	popq	%rbp
 	popq	%r15
 	popq	%r14
@@ -257,10 +291,11 @@ aether.preempt:
 # frame fits the limit, it preempts, as aether.preempt does, and returns;
 # the function then runs its prologue again. Otherwise the stack
 # overflowed: it continues at aether.stackoverflow as the prologue would
-# have. It preserves every general register but %rax, as aether.preempt
-# does, and uses at most 136 bytes below the function's entry %rsp before
-# the call of the scheduler, which checks its own frames; the frame fits,
-# so they are inside the stack, and its reserve.
+# have. It preserves every general register but %rax, and the vector
+# registers aether.preempt does, and uses at most 248 bytes below the
+# function's entry %rsp before the call of the scheduler, which checks its
+# own frames; the frame fits, so they are inside the stack, and its
+# reserve.
 	.globl	aether.preemptentry
 	.type	aether.preemptentry, @function
 aether.preemptentry:

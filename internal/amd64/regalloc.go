@@ -7,7 +7,9 @@ package amd64
 // accumulator sequences of instr, which read operands with movq or an
 // arithmetic instruction and write the result last, so an operand may as
 // well be a register as a cell. %rax, %rcx, and %rdx stay reserved scratch;
-// values go in the 11 registers of allocRegs or keep their cells:
+// values go in the 11 registers of allocRegs, or with EmitOptions.FloatRegs
+// F64 values in the 14 of xmmRegs, a class spilled and colored on its own
+// (D-065), or keep their cells:
 //   - only SSA functions are allocated, and only values of reachable blocks;
 //   - a function of more than maxAllocValues values gets no registers;
 //   - a value live across a call (an Aether call, println, print, panic, or
@@ -43,6 +45,39 @@ import (
 
 // allocRegs are the allocatable registers, in preference order.
 var allocRegs = [...]string{"%rbx", "%rsi", "%rdi", "%r8", "%r9", "%r10", "%r11", "%r12", "%r13", "%r14", "%r15"}
+
+// xmmRegs are the vector registers an F64 value may be given with
+// EmitOptions.FloatRegs (D-065), numbered after allocRegs: register
+// len(allocRegs)+i is xmmRegs[i]. %xmm0 and %xmm1 stay scratch for the
+// sequences of float.go.
+var xmmRegs = [...]string{"%xmm2", "%xmm3", "%xmm4", "%xmm5", "%xmm6", "%xmm7", "%xmm8", "%xmm9",
+	"%xmm10", "%xmm11", "%xmm12", "%xmm13", "%xmm14", "%xmm15"}
+
+// numRegs is the number of registers of both classes.
+const numRegs = len(allocRegs) + len(xmmRegs)
+
+// regName returns the name of register r of either class.
+func regName(r int) string {
+	if r < len(allocRegs) {
+		return allocRegs[r]
+	}
+	return xmmRegs[r-len(allocRegs)]
+}
+
+// inXMM reports whether v belongs to the vector class when xmm is on: only
+// F64 values do. An F32 stays in a general register, where its canonical
+// form (the upper 32 bits zero) holds without extra code: scalar
+// single-precision operations leave a vector register's upper bits as
+// they were.
+func inXMM(v *ir.Instr, xmm bool) bool { return xmm && v.Type == ir.F64 }
+
+// classRange returns the registers v may take: [lo, hi).
+func classRange(v *ir.Instr, xmm bool) (int, int) {
+	if inXMM(v, xmm) {
+		return len(allocRegs), numRegs
+	}
+	return 0, len(allocRegs)
+}
 
 // maxAllocValues bounds the functions allocate takes on. Its working sets
 // are bit sets of the function's values, two for each block and one for
@@ -219,6 +254,13 @@ func allocate(f *ir.Func) (map[*ir.Instr]int, error) { return allocateExcept(f, 
 // point's pressure. With coalesce, a value takes the first free register
 // that preferences gives it, if any, before the first free one.
 func allocateExcept(f *ir.Func, none valueSet, coalesce bool) (map[*ir.Instr]int, error) {
+	return allocateClasses(f, none, coalesce, false)
+}
+
+// allocateClasses is allocateExcept, with F64 values in the vector registers
+// xmmRegs if xmm (EmitOptions.FloatRegs, D-065): each class is spilled and
+// colored on its own, as if the other did not exist.
+func allocateClasses(f *ir.Func, none valueSet, coalesce, xmm bool) (map[*ir.Instr]int, error) {
 	regs := map[*ir.Instr]int{}
 	if !f.SSA || countValues(f) > maxAllocValues {
 		return regs, nil
@@ -269,7 +311,7 @@ func allocateExcept(f *ir.Func, none valueSet, coalesce bool) (map[*ir.Instr]int
 			}
 		}
 	}
-	buf = spill(f, d, lv, buf, cand, uses)
+	buf = spill(f, d, lv, buf, cand, uses, xmm)
 	var prefer func(v *ir.Instr) []int
 	if coalesce {
 		prefer = preferences(f, regs)
@@ -279,17 +321,18 @@ func allocateExcept(f *ir.Func, none valueSet, coalesce bool) (map[*ir.Instr]int
 	for len(work) > 0 {
 		b := work[len(work)-1]
 		work = work[:len(work)-1]
-		var used [len(allocRegs)]*ir.Instr
+		var used [numRegs]*ir.Instr
 		take := func(v *ir.Instr) error {
+			lo, hi := classRange(v, xmm)
 			if prefer != nil {
 				for _, r := range prefer(v) {
-					if used[r] == nil {
+					if r >= lo && r < hi && used[r] == nil {
 						used[r], regs[v] = v, r
 						return nil
 					}
 				}
 			}
-			for r := range used {
+			for r := lo; r < hi; r++ {
 				if used[r] == nil {
 					used[r], regs[v] = v, r
 					return nil
@@ -368,8 +411,10 @@ func allocateExcept(f *ir.Func, none valueSet, coalesce bool) (map[*ir.Instr]int
 //   - for an argument of a call, each register ABI-R1 passes it in (2
 //     votes);
 //   - for the result of an operation computed in place from its first
-//     operand (twoAddress, selectShift, and Not), that operand (2 votes),
-//     which then needs no move.
+//     operand (twoAddress, selectShift, Not, and the float arithmetic of
+//     float.go in vector registers), that operand (2 votes), which then
+//     needs no move; for FAdd and FMul, which commute, the second operand
+//     too (1 vote).
 //
 // Only a free register is ever taken, so the coloring stays correct
 // whatever the preferences are; they only choose among correct colorings,
@@ -441,6 +486,12 @@ func preferences(f *ir.Func, regs map[*ir.Instr]int) func(v *ir.Instr) []int {
 		switch v.Op {
 		case ir.Add, ir.Sub, ir.Mul, ir.And, ir.Or, ir.Xor, ir.Neg, ir.Com, ir.Conv, ir.Shl, ir.Shr, ir.Not:
 			add(v.Args[0], 2)
+		case ir.FAdd, ir.FMul:
+			// In place in either operand's vector register (float.go).
+			add(v.Args[0], 2)
+			add(v.Args[1], 1)
+		case ir.FSub, ir.FDiv:
+			add(v.Args[0], 2)
 		case ir.AndNot:
 			// In y's register, x &^ y is notq and andq; in x's, or any
 			// other, y must first be copied (binaryInPlace).
@@ -476,51 +527,62 @@ func useWeight(depth int) int { return 1 << (3 * min(depth, 6)) }
 // the ones defined first, keep their cells. Removing
 // candidates only lowers the pressure at points already visited, so one
 // pass is enough.
-func spill(f *ir.Func, d *ir.DomTree, lv *liveSets, buf []uint64, cand valueSet, uses map[*ir.Instr]int) []uint64 {
-	// The candidates as a bit set too, so that a point's pressure is a count
-	// of bits and its candidates are listed only where there are too many.
-	cs := make([]uint64, lv.w)
+func spill(f *ir.Func, d *ir.DomTree, lv *liveSets, buf []uint64, cand valueSet, uses map[*ir.Instr]int, xmm bool) []uint64 {
+	// The candidates of each class as a bit set too, so that a point's
+	// pressure is a count of bits and its candidates are listed only where
+	// there are too many. Class 1, the vector registers, is used only with
+	// xmm; each class has its own registers, so its own limit.
+	class := func(v *ir.Instr) int {
+		if inXMM(v, xmm) {
+			return 1
+		}
+		return 0
+	}
+	limit := [2]int{len(allocRegs), len(xmmRegs)}
+	cs := [2][]uint64{make([]uint64, lv.w), make([]uint64, lv.w)}
 	for v := range cand {
 		if i, ok := lv.index[v]; ok {
-			cs[i/64] |= 1 << (i % 64)
+			cs[class(v)][i/64] |= 1 << (i % 64)
 		}
 	}
 	var live []*ir.Instr
 	var def [1]*ir.Instr
 	relieve := func(point []uint64, extra []*ir.Instr) {
-		n := 0
-		for k, word := range point {
-			n += bits.OnesCount64(word & cs[k])
-		}
-		for _, v := range extra {
-			if cand[v] && !lv.has(point, v) {
-				n++
+		for c := range cs {
+			n := 0
+			for k, word := range point {
+				n += bits.OnesCount64(word & cs[c][k])
 			}
-		}
-		if n <= len(allocRegs) {
-			return
-		}
-		live = live[:0]
-		lv.each(point, func(v *ir.Instr) {
-			if cand[v] {
-				live = append(live, v)
+			for _, v := range extra {
+				if cand[v] && class(v) == c && !lv.has(point, v) {
+					n++
+				}
 			}
-		})
-		for _, v := range extra {
-			if cand[v] && !lv.has(point, v) {
-				live = append(live, v)
+			if n <= limit[c] {
+				continue
 			}
-		}
-		slices.SortFunc(live, func(x, y *ir.Instr) int {
-			if uses[x] != uses[y] {
-				return uses[x] - uses[y]
+			live = live[:0]
+			lv.each(point, func(v *ir.Instr) {
+				if cand[v] && class(v) == c {
+					live = append(live, v)
+				}
+			})
+			for _, v := range extra {
+				if cand[v] && class(v) == c && !lv.has(point, v) {
+					live = append(live, v)
+				}
 			}
-			return x.ID - y.ID
-		})
-		for _, v := range live[:len(live)-len(allocRegs)] {
-			delete(cand, v)
-			if i, ok := lv.index[v]; ok {
-				cs[i/64] &^= 1 << (i % 64)
+			slices.SortFunc(live, func(x, y *ir.Instr) int {
+				if uses[x] != uses[y] {
+					return uses[x] - uses[y]
+				}
+				return x.ID - y.ID
+			})
+			for _, v := range live[:len(live)-limit[c]] {
+				delete(cand, v)
+				if i, ok := lv.index[v]; ok {
+					cs[c][i/64] &^= 1 << (i % 64)
+				}
 			}
 		}
 	}
@@ -578,15 +640,17 @@ func checkAllocation(f *ir.Func, regs map[*ir.Instr]int) error {
 	for _, v := range sortedValues(keys(regs)) {
 		r := regs[v]
 		switch {
-		case r < 0 || r >= len(allocRegs):
+		case r < 0 || r >= numRegs:
 			return errf("v%d has no register %d", v.ID, r)
+		case r >= len(allocRegs) && v.Type != ir.F64:
+			return errf("v%d, of type %s, is in %s", v.ID, v.Type, regName(r))
 		case v.ID < 0 || v.Type == ir.Tuple:
 			return errf("%s cannot have a register", v)
 		case !reachable[v]:
 			return errf("v%d is not in a reachable block of the function", v.ID)
 		}
 	}
-	type state = [len(allocRegs)]*ir.Instr
+	type state = [numRegs]*ir.Instr
 	entry := map[*ir.Block]*state{f.Entry(): {}}
 	// meet keeps what every incoming edge agrees on.
 	meet := func(b *ir.Block, s state) bool {
@@ -621,9 +685,9 @@ func checkAllocation(f *ir.Func, regs map[*ir.Instr]int) error {
 					r, ok := regs[a]
 					switch {
 					case ok && (x.Op == ir.Println || x.Op == ir.Print):
-						return errf("%s has operand v%d in %s", x, a.ID, allocRegs[r])
+						return errf("%s has operand v%d in %s", x, a.ID, regName(r))
 					case ok && s[r] != a:
-						return errf("%s reads v%d from %s, which holds %s", x, a.ID, allocRegs[r], holder(s[r]))
+						return errf("%s reads v%d from %s, which holds %s", x, a.ID, regName(r), holder(s[r]))
 					}
 				}
 				if clobbers(x) {
@@ -642,7 +706,7 @@ func checkAllocation(f *ir.Func, regs map[*ir.Instr]int) error {
 					}
 					a := phi.Args[slices.Index(phi.Edges, edge)]
 					if r, ok := regs[a]; ok && s[r] != a {
-						return errf("the edge b%d.%d to b%d copies v%d from %s, which holds %s", b.ID, i, t.ID, a.ID, allocRegs[r], holder(s[r]))
+						return errf("the edge b%d.%d to b%d copies v%d from %s, which holds %s", b.ID, i, t.ID, a.ID, regName(r), holder(s[r]))
 					}
 					if r, ok := regs[phi]; ok {
 						next[r] = phi
@@ -653,7 +717,7 @@ func checkAllocation(f *ir.Func, regs map[*ir.Instr]int) error {
 				}
 			}
 		}
-		if pass > len(f.Blocks)*(len(allocRegs)+1) {
+		if pass > len(f.Blocks)*(numRegs+1) {
 			return errf("no fixed point")
 		}
 	}

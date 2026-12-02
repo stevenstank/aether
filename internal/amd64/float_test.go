@@ -9,6 +9,7 @@ import (
 	"math/big"
 	"math/rand/v2"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -348,7 +349,8 @@ func floatProgram() *ir.Program {
 
 // TestNativeFloat runs floatProgram in the interpreter, with the slot-based
 // backend, and with aether build's backend (SSA, registers, selection,
-// two-address arithmetic, and ABI-R1), and requires identical output. The
+// two-address arithmetic, and ABI-R1), with and without F64 values in vector
+// registers (FloatRegs, D-065), and requires identical output. The
 // interpreter's results for the edge cases gc decides are checked against
 // gc in cmd/aether; here a few are pinned.
 func TestNativeFloat(t *testing.T) {
@@ -390,7 +392,21 @@ func TestNativeFloat(t *testing.T) {
 	if !bytes.Contains(regs, []byte("%xmm0, %r")) {
 		t.Error("no float result is written to a register")
 	}
-	for name, asm := range map[string][]byte{"slots": slots, "registers": regs} {
+	// aether build's backend, with F64 values in vector registers (D-065).
+	prog = floatProgram()
+	for _, f := range prog.Funcs {
+		if err := ir.Promote(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	xmm, err := EmitWith(prog, splitOptions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`(?m)^\t(add|sub|mul|div)sd\t\S+, %xmm([2-9]|1[0-5])$`).Match(xmm) {
+		t.Error("FloatRegs: no F64 arithmetic in an allocated vector register")
+	}
+	for name, asm := range map[string][]byte{"slots": slots, "registers": regs, "xmm": xmm} {
 		got, code := execute(t, link(t, t.TempDir(), withRuntime(asm)), nil)
 		if code != 0 || got != want.String() {
 			t.Errorf("%s: exit %d; native output differs from the interpreter's", name, code)
