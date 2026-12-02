@@ -227,6 +227,9 @@ func allocateExcept(f *ir.Func, none valueSet, coalesce bool) (map[*ir.Instr]int
 	lv := liveness(f, d)
 	var buf []uint64
 	cand := valueSet{}
+	// Each use weighs useWeight of its block's loop depth: a φ operand is
+	// used at the end of its edge's source block.
+	loops, _ := loopNest(f, d)
 	uses := map[*ir.Instr]int{}
 	for _, b := range f.Blocks {
 		if !d.Reachable(b) {
@@ -236,8 +239,12 @@ func allocateExcept(f *ir.Func, none valueSet, coalesce bool) (map[*ir.Instr]int
 			if in.ID >= 0 && in.Type != ir.Tuple && !none[in] {
 				cand[in] = true
 			}
-			for _, a := range in.Args {
-				uses[a]++
+			for k, a := range in.Args {
+				at := b
+				if in.Op == ir.Phi {
+					at = in.Edges[k].From
+				}
+				uses[a] += useWeight(len(loops[at.ID]))
 			}
 		}
 	}
@@ -456,11 +463,17 @@ func countValues(f *ir.Func) (n int) {
 	return n
 }
 
+// useWeight is how much a use at loop depth depth counts toward keeping its
+// value in a register: 8 to the depth, up to a depth of 6, an estimate of
+// how many more times it runs than a use outside loops.
+func useWeight(depth int) int { return 1 << (3 * min(depth, 6)) }
+
 // spill removes values from cand (spill everywhere) until no point of f has
 // more candidates live than there are registers. It visits the points in
 // order: each block's entry, with all of its φs, and each definition, with
-// the values live after it. Where too many are live, those with the fewest
-// uses, and of those the ones defined first, keep their cells. Removing
+// the values live after it. Where too many are live, those with the least
+// weight of uses (each weighted by its loop depth, useWeight), and of those
+// the ones defined first, keep their cells. Removing
 // candidates only lowers the pressure at points already visited, so one
 // pass is enough.
 func spill(f *ir.Func, d *ir.DomTree, lv *liveSets, buf []uint64, cand valueSet, uses map[*ir.Instr]int) []uint64 {

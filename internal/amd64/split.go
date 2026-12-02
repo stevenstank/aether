@@ -59,13 +59,27 @@ const (
 	tokReload
 )
 
-// splitCandidates returns the values of the SSA function f that are live
-// across an instruction that clobbers registers, in value-number order:
-// those splitCalls splits. Constants are left out: selection makes most of
-// them immediates, which need no location (select.go).
+// splitCandidates returns the values of the SSA function f that splitCalls
+// splits, in value-number order: those live across an instruction that
+// clobbers registers, and the operands of println and print. Constants are
+// left out: selection makes most of them immediates, which need no location
+// (select.go).
 func splitCandidates(f *ir.Func, d *ir.DomTree, lv *liveSets) []*ir.Instr {
+	vs, _ := splitNeeds(f, d, lv)
+	return vs
+}
+
+// splitNeeds is splitCandidates, with the blocks where each candidate needs
+// its cell: those of the clobbers it is live across, and of the println and
+// print it is an operand of.
+func splitNeeds(f *ir.Func, d *ir.DomTree, lv *liveSets) ([]*ir.Instr, map[*ir.Instr][]*ir.Block) {
 	var buf []uint64
-	set := valueSet{}
+	need := map[*ir.Instr][]*ir.Block{}
+	mark := func(v *ir.Instr, b *ir.Block) {
+		if bs := need[v]; len(bs) == 0 || bs[len(bs)-1] != b {
+			need[v] = append(bs, b)
+		}
+	}
 	for _, b := range f.Blocks {
 		if !d.Reachable(b) {
 			continue
@@ -73,17 +87,100 @@ func splitCandidates(f *ir.Func, d *ir.DomTree, lv *liveSets) []*ir.Instr {
 		var after [][]uint64
 		after, buf = lv.afterSets(b, buf)
 		for j, x := range b.Instrs {
+			if x.Op == ir.Println || x.Op == ir.Print {
+				for _, a := range x.Args {
+					if splittable(a) {
+						mark(a, b)
+					}
+				}
+			}
 			if !clobbers(x) {
 				continue
 			}
 			lv.each(after[j], func(v *ir.Instr) {
 				if v != x && splittable(v) {
-					set[v] = true
+					mark(v, b)
 				}
 			})
 		}
 	}
-	return sortedValues(set)
+	vs := make([]*ir.Instr, 0, len(need))
+	for v := range need {
+		vs = append(vs, v)
+	}
+	slices.SortFunc(vs, func(x, y *ir.Instr) int { return x.ID - y.ID })
+	return vs, need
+}
+
+// loopNest returns, for each reachable block of f, the IDs of the headers of
+// the natural loops that contain it, in increasing order (its loop depth is
+// their number), and whether f's control flow is reducible: whether every
+// cycle has a header that dominates it. Loops are found from the back edges,
+// those to a block that dominates their source; the body of a header's loop
+// is every block that reaches one of its back edges without passing it.
+func loopNest(f *ir.Func, d *ir.DomTree) ([][]int, bool) {
+	preds := make([][]*ir.Block, len(f.Blocks))
+	for _, b := range f.Blocks {
+		if d.Reachable(b) {
+			for _, s := range ir.Succs(b) {
+				preds[s.ID] = append(preds[s.ID], b)
+			}
+		}
+	}
+	headers := make([][]int, len(f.Blocks))
+	for _, h := range f.Blocks {
+		if !d.Reachable(h) {
+			continue
+		}
+		in := map[int]bool{h.ID: true}
+		var work []*ir.Block
+		for _, p := range preds[h.ID] {
+			if d.Dominates(h, p) && !in[p.ID] {
+				in[p.ID] = true
+				work = append(work, p)
+			}
+		}
+		if len(work) == 0 && !slices.ContainsFunc(preds[h.ID], func(p *ir.Block) bool { return p == h }) {
+			continue
+		}
+		for len(work) > 0 {
+			b := work[len(work)-1]
+			work = work[:len(work)-1]
+			for _, p := range preds[b.ID] {
+				if !in[p.ID] {
+					in[p.ID] = true
+					work = append(work, p)
+				}
+			}
+		}
+		for id := range in {
+			headers[id] = append(headers[id], h.ID)
+		}
+	}
+	for _, hs := range headers {
+		slices.Sort(hs)
+	}
+	// Irreducible: an edge back to a block on the depth-first path that
+	// does not dominate its source.
+	reducible := true
+	state := make([]int, len(f.Blocks)) // 0 new, 1 on the path, 2 done
+	var visit func(b *ir.Block)
+	visit = func(b *ir.Block) {
+		state[b.ID] = 1
+		for _, s := range ir.Succs(b) {
+			switch state[s.ID] {
+			case 0:
+				visit(s)
+			case 1:
+				if !d.Dominates(s, b) {
+					reducible = false
+				}
+			}
+		}
+		state[b.ID] = 2
+	}
+	visit(f.Entry())
+	return headers, reducible
 }
 
 // splittable reports whether splitCalls may split v.
@@ -110,10 +207,11 @@ func SplitCalls(f *ir.Func) int {
 	}
 	d := ir.Dominators(f)
 	lv := liveness(f, d)
-	cands := splitCandidates(f, d, lv)
+	cands, needs := splitNeeds(f, d, lv)
 	if len(cands) == 0 {
 		return 0
 	}
+	loops, reducible := loopNest(f, d)
 	order := reversePostorder(f, d)
 	rpo := make([]int, len(f.Blocks)) // each reachable block's position in order
 	for i, b := range order {
@@ -245,28 +343,93 @@ func SplitCalls(f *ir.Func) int {
 				}
 			}
 		}
-		// The rewrite, from the fixed point.
-		pos := v.Pos
-		spill := f.NewCopy(v, pos)
+		// The uses of each version, and of those, the φ operands read at the
+		// end of the version's block. A reload with a single use at the
+		// instruction it precedes, or whose uses are all φ operands at its
+		// block's end, is direct: the uses read the cell, as any instruction
+		// can, which saves the reload's move. Every reload's block reads the
+		// cell, direct or not.
+		uses, atEdge := map[splitTok]int{}, map[splitTok]int{}
+		for _, b := range blocks {
+			cur := walk(b, in[b.ID], func(j int, x *ir.Instr, t splitTok) {
+				for _, a := range x.Args {
+					if a == v {
+						uses[t]++
+					}
+				}
+			})
+			if edgeUse[b] {
+				n := phiUses(b, v)
+				uses[cur] += n
+				if cur.kind == tokReload && cur.blk == b.ID && cur.at == len(b.Instrs) {
+					atEdge[cur] += n
+				}
+			}
+		}
+		direct := map[splitTok]bool{}
+		points := slices.Clone(needs[v])
+		for t, n := range uses {
+			if t.kind != tokReload {
+				continue
+			}
+			points = append(points, f.Blocks[t.blk])
+			if t.at < len(f.Blocks[t.blk].Instrs) && n == 1 || t.at == len(f.Blocks[t.blk].Instrs) && atEdge[t] == n {
+				direct[t] = true
+			}
+		}
+		// The cell is written in the block that dominates every point
+		// reading or needing it, on the dominator path from v's block, at the
+		// least loop depth, and of those the latest: a store needed only on
+		// one path is made only there. A block other than v's is taken only
+		// if every loop containing it contains v's block too, so that the
+		// store never runs again without v being defined again first; and
+		// only in reducible control flow, where loops are the cycles.
+		lcd := db
+		if len(points) > 0 {
+			lcd = points[0]
+			for _, b := range points[1:] {
+				for !d.Dominates(lcd, b) {
+					lcd = d.Idom(lcd)
+				}
+			}
+		}
+		home := db
+		if reducible {
+			var best *ir.Block
+			for b := lcd; ; b = d.Idom(b) {
+				if within(loops[b.ID], loops[db.ID]) && (best == nil || len(loops[b.ID]) < len(loops[best.ID])) {
+					best = b
+				}
+				if b == db {
+					break
+				}
+			}
+			home = best
+		}
+		spill := f.NewCopy(v, v.Pos)
 		at := slices.Index(db.Instrs, v) + 1
-		switch v.Op {
-		case ir.Phi:
+		switch {
+		case home != db || v.Op == ir.Phi:
 			at = 0
-			for at < len(db.Instrs) && db.Instrs[at].Op == ir.Phi {
+			for at < len(home.Instrs) && home.Instrs[at].Op == ir.Phi {
 				at++
 			}
-		case ir.Param:
+		case v.Op == ir.Param:
 			for k, x := range db.Instrs {
 				if x.Op == ir.Param {
 					at = k + 1
 				}
 			}
 		}
-		inserts[db.ID] = append(inserts[db.ID], insertion{at, spill})
+		inserts[home.ID] = append(inserts[home.ID], insertion{at, spill})
+		// The rewrite, from the fixed point.
 		reloads := map[splitTok]*ir.Instr{}
 		version := func(t splitTok) *ir.Instr {
-			if t.kind == tokDef {
+			switch {
+			case t.kind == tokDef:
 				return v
+			case direct[t]:
+				return spill
 			}
 			return reloads[t]
 		}
@@ -284,7 +447,7 @@ func SplitCalls(f *ir.Func) int {
 					}
 				}
 			})
-			if cur.kind == tokReload && cur.blk == b.ID && cur.at == len(b.Instrs) {
+			if cur.kind == tokReload && cur.blk == b.ID && cur.at == len(b.Instrs) && !direct[cur] {
 				r := f.NewCopy(spill, b.Instrs[len(b.Instrs)-1].Pos)
 				reloads[cur] = r
 				inserts[b.ID] = append(inserts[b.ID], insertion{edgeReloadAt(b), r})
@@ -336,6 +499,35 @@ func SplitCalls(f *ir.Func) int {
 		b.Instrs = instrs
 	}
 	return len(cands)
+}
+
+// phiUses returns how many φ operands of b's successors read v on edges
+// from b.
+func phiUses(b *ir.Block, v *ir.Instr) int {
+	n := 0
+	for _, s := range ir.Succs(b) {
+		for _, phi := range s.Instrs {
+			if phi.Op != ir.Phi {
+				break
+			}
+			for k, a := range phi.Args {
+				if a == v && phi.Edges[k].From == b {
+					n++
+				}
+			}
+		}
+	}
+	return n
+}
+
+// within reports whether every loop header of inner is one of outer's.
+func within(inner, outer []int) bool {
+	for _, h := range inner {
+		if !slices.Contains(outer, h) {
+			return false
+		}
+	}
+	return true
 }
 
 // edgeReloadAt returns where in b a reload for a φ operand of b's successors

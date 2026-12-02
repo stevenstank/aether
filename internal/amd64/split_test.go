@@ -218,6 +218,59 @@ var splitFuncs = map[string]func() (*ir.Program, *ir.Func){
 		f.Ret(b, p1, f.Binary(b, ir.Add, f.LdM(b, ir.I64, q, zero, p1), f.LdM(b, ir.I64, r, zero, p1), p1))
 		return p, f
 	},
+	// t := 0; for i := 0; i < p0; i++ { t += i*p1 }; println(t); return t+1:
+	// t is a φ of the loop, printed after it, so its cell is written after
+	// the loop, not in every iteration.
+	"printLoop": func() (*ir.Program, *ir.Func) {
+		p, f := raFunc(2)
+		b0, b1, b2, b3 := f.Entry(), f.NewBlock(), f.NewBlock(), f.NewBlock()
+		n, k := f.Param(b0, 0, p1), f.Param(b0, 1, p1)
+		zero := f.Const(b0, 0, p1)
+		f.Jump(b0, b1, p1)
+		t, i := f.Phi(b1, ir.I64, p1), f.Phi(b1, ir.I64, p1)
+		f.Branch(b1, f.Compare(b1, ir.Lt, i, n, p1), b2, b3, p1)
+		t2 := f.Binary(b2, ir.Add, t, f.Binary(b2, ir.Mul, i, k, p1), p1)
+		i2 := f.Binary(b2, ir.Add, i, f.Const(b2, 1, p1), p1)
+		f.Jump(b2, b1, p1)
+		f.Println(b3, []*ir.Instr{t}, p1)
+		f.Ret(b3, p1, f.Binary(b3, ir.Add, t, f.Const(b3, 1, p1), p1))
+		t.AddIncoming(ir.Edge{From: b0}, zero)
+		t.AddIncoming(ir.Edge{From: b2}, t2)
+		i.AddIncoming(ir.Edge{From: b0}, zero)
+		i.AddIncoming(ir.Edge{From: b2}, i2)
+		return p, f
+	},
+	// x := p0*3; if p0 < 0 { return x + g(p0) }; return x - 1: x needs its
+	// cell only on the path that calls, so it is written only there.
+	"cold": func() (*ir.Program, *ir.Func) {
+		p, f := raFunc(1)
+		g := splitHelper(p)
+		b0, b1, b2 := f.Entry(), f.NewBlock(), f.NewBlock()
+		x0 := f.Param(b0, 0, p1)
+		x := f.Binary(b0, ir.Mul, x0, f.Const(b0, 3, p1), p1)
+		f.Branch(b0, f.Compare(b0, ir.Lt, x0, f.Const(b0, 0, p1), p1), b1, b2, p1)
+		f.Ret(b1, p1, f.Binary(b1, ir.Add, x, f.Call(b1, g, []*ir.Instr{x0}, p1), p1))
+		f.Ret(b2, p1, f.Binary(b2, ir.Sub, x, f.Const(b2, 1, p1), p1))
+		return p, f
+	},
+	// An irreducible cycle, b1 and b2 each entered from b0, calling g in
+	// each, with x := p0*3 live around it: the cell is written where x is
+	// defined. x < 0 runs b0 b1 b2 b3, x > 0 b0 b2 b1 b3, x = 0 b0 b2 b3.
+	"irreducible": func() (*ir.Program, *ir.Func) {
+		p, f := raFunc(1)
+		g := splitHelper(p)
+		b0, b1, b2, b3 := f.Entry(), f.NewBlock(), f.NewBlock(), f.NewBlock()
+		x0 := f.Param(b0, 0, p1)
+		x := f.Binary(b0, ir.Mul, x0, f.Const(b0, 3, p1), p1)
+		zero := f.Const(b0, 0, p1)
+		f.Branch(b0, f.Compare(b0, ir.Lt, x0, zero, p1), b1, b2, p1)
+		f.Call(b1, g, []*ir.Instr{x}, p1)
+		f.Branch(b1, f.Compare(b1, ir.Lt, x0, f.Const(b1, 0, p1), p1), b2, b3, p1)
+		f.Call(b2, g, []*ir.Instr{x0}, p1)
+		f.Branch(b2, f.Compare(b2, ir.Gt, x0, f.Const(b2, 0, p1), p1), b1, b3, p1)
+		f.Ret(b3, p1, f.Binary(b3, ir.Add, x, x0, p1))
+		return p, f
+	},
 }
 
 // splitArgs are the arguments main calls each function of splitFuncs with.
@@ -232,6 +285,9 @@ var splitArgs = map[string][][]int64{
 	"println":      {{2}, {-6}},
 	"pressure":     {{1}, {-1 << 50}},
 	"ptr":          {{41}, {-1}},
+	"printLoop":    {{0, 3}, {5, 7}},
+	"cold":         {{-4}, {4}},
+	"irreducible":  {{-2}, {0}, {3}},
 }
 
 // splitBuild builds the named split test program and verifies it.
@@ -409,7 +465,8 @@ func TestSplitPartitionLoop(t *testing.T) {
 }
 
 // TestSplitPlacement checks where the copies go on the shapes that decide
-// it: a join reached clobbered on one edge reloads (branch), a block reached
+// it: a join reached clobbered on one edge reads the cells, directly where a
+// value has one use there (branch), a block reached
 // unclobbered on every edge reads the register (branch's other arm), and a
 // φ operand read after a call is reloaded before the fused comparison of its
 // block's branch (edge).
@@ -429,8 +486,15 @@ func TestSplitPlacement(t *testing.T) {
 	if n := countIn(b2, ir.Copy); n != 0 {
 		t.Errorf("branch: %d copies in the arm without a call, want none\n%s", n, funcText(f))
 	}
-	if n := countIn(b3, ir.Copy); n != 2 {
-		t.Errorf("branch: %d reloads in the join, want 2 (p0 and x)\n%s", n, funcText(f))
+	// Each of p0 and x has one use in the join, which reads its cell
+	// directly instead of a reload.
+	if n := countIn(b3, ir.Copy); n != 0 {
+		t.Errorf("branch: %d reloads in the join, want none\n%s", n, funcText(f))
+	}
+	for _, in := range b3.Instrs {
+		if in.Op == ir.Add && in.Args[0].Op != ir.Copy && in.Args[1].Op != ir.Copy {
+			t.Errorf("branch: %s in the join reads no cell\n%s", in, funcText(f))
+		}
 	}
 
 	_, f = splitBuild(t, "edge")
@@ -500,5 +564,115 @@ func TestSplitDropsOverLimit(t *testing.T) {
 	}
 	if !strings.Contains(blockCode(t, asm, 1, 0), "%rbx") {
 		t.Errorf("the function has no registers")
+	}
+}
+
+// TestSplitStorePlacement checks where the cell is written (D-064, step 2):
+// after a loop when the value is a φ of the loop needed in memory only
+// after it (printLoop), only on the path that calls (cold), and where the
+// value is defined in irreducible control flow (irreducible). In printLoop
+// the loop then keeps t in a register, natively too.
+func TestSplitStorePlacement(t *testing.T) {
+	cellOf := func(f *ir.Func, b *ir.Block, v *ir.Instr) bool {
+		for _, in := range b.Instrs {
+			if in.Op == ir.Copy && in.Args[0] == v {
+				return true
+			}
+		}
+		return false
+	}
+	_, f := splitBuild(t, "printLoop")
+	tv := f.Blocks[1].Instrs[0]
+	SplitCalls(f)
+	for _, b := range f.Blocks[1:3] {
+		if n := countIn(b, ir.Copy); n != 0 {
+			t.Errorf("printLoop: %d copies in loop block b%d\n%s", n, b.ID, funcText(f))
+		}
+	}
+	if !cellOf(f, f.Blocks[3], tv) {
+		t.Errorf("printLoop: t's cell is not written after the loop\n%s", funcText(f))
+	}
+	p, _ := splitBuild(t, "printLoop")
+	asm, err := EmitWith(p, splitOptions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loop := blockCode(t, asm, 1, 1) + blockCode(t, asm, 1, 2); frameOperand.MatchString(loop) {
+		t.Errorf("printLoop: the loop touches frame memory:\n%s", loop)
+	}
+
+	_, f = splitBuild(t, "cold")
+	x := f.Blocks[0].Instrs[2] // param, const 3, x
+	SplitCalls(f)
+	if countIn(f.Blocks[0], ir.Copy) != 0 || !cellOf(f, f.Blocks[1], x) {
+		t.Errorf("cold: x's cell is not written only on the path that calls\n%s", funcText(f))
+	}
+
+	_, f = splitBuild(t, "irreducible")
+	x = f.Blocks[0].Instrs[2]
+	if _, reducible := loopNest(f, ir.Dominators(f)); reducible {
+		t.Fatal("irreducible: loopNest reports reducible control flow")
+	}
+	SplitCalls(f)
+	if !cellOf(f, f.Blocks[0], x) {
+		t.Errorf("irreducible: x's cell is not written where x is defined\n%s", funcText(f))
+	}
+}
+
+// TestLoopNest checks loop headers and depths on raFuncs' shift, a loop
+// around a diamond, and that its control flow is reducible.
+func TestLoopNest(t *testing.T) {
+	_, f := raBuild(t, "shift")
+	loops, reducible := loopNest(f, ir.Dominators(f))
+	if !reducible {
+		t.Error("shift: reported irreducible")
+	}
+	// b1 is the loop's head; b2 to b5 its body; b0 and b6 outside.
+	want := [][]int{nil, {1}, {1}, {1}, {1}, {1}, nil}
+	for id, w := range want {
+		if !slices.Equal(loops[id], w) {
+			t.Errorf("b%d: loop headers %v, want %v", id, loops[id], w)
+		}
+	}
+}
+
+// TestSpillWeight checks that, where more values are live than registers,
+// the one used inside a loop keeps its register over values used more
+// often outside it: uses weigh 8 to their loop depth (useWeight). hot
+// (p1) is used once, in the loop; p2 to p12 twice each, after it.
+func TestSpillWeight(t *testing.T) {
+	_, f := raFunc(13)
+	b0, b1, b2, b3 := f.Entry(), f.NewBlock(), f.NewBlock(), f.NewBlock()
+	var ps []*ir.Instr
+	for i := range 13 {
+		ps = append(ps, f.Param(b0, i, p1))
+	}
+	zero := f.Const(b0, 0, p1)
+	f.Jump(b0, b1, p1)
+	tv, i := f.Phi(b1, ir.I64, p1), f.Phi(b1, ir.I64, p1)
+	f.Branch(b1, f.Compare(b1, ir.Lt, i, ps[0], p1), b2, b3, p1)
+	t2 := f.Binary(b2, ir.Add, tv, ps[1], p1)
+	i2 := f.Binary(b2, ir.Add, i, f.Const(b2, 1, p1), p1)
+	f.Jump(b2, b1, p1)
+	sum := tv
+	for _, x := range ps[2:] {
+		sum = f.Binary(b3, ir.Add, f.Binary(b3, ir.Add, sum, x, p1), x, p1)
+	}
+	f.Ret(b3, p1, sum)
+	tv.AddIncoming(ir.Edge{From: b0}, zero)
+	tv.AddIncoming(ir.Edge{From: b2}, t2)
+	i.AddIncoming(ir.Edge{From: b0}, zero)
+	i.AddIncoming(ir.Edge{From: b2}, i2)
+	regs, err := allocate(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := checkAllocation(f, regs); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []*ir.Instr{ps[0], ps[1], tv, i} {
+		if _, ok := regs[v]; !ok {
+			t.Errorf("v%d, used in the loop, has no register\n%s", v.ID, describe(f, regs))
+		}
 	}
 }

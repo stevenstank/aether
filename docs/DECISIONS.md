@@ -1859,8 +1859,16 @@ point, which every checker would have to learn).
 even on paths without a call, and one reload per call region instead of one
 read per use; a single use folded into an instruction becomes a reload and
 the instruction. A loop that calls in every iteration still reloads its
-values after each call, as gc does. Operands of `println` and a φ placed in
-a cell are not yet improved (step 2). Two sources of extra moves that the
+values after each call, as gc does. **Step 2** (2026-12-02): operands of
+`println` and `print` are split too, so they are in registers but where
+printed; the cell is written on the dominator path from the definition to
+every point needing it, at the least loop depth and of those the latest,
+moved off the definition's block only where every loop containing the new
+block contains the definition, and only in reducible control flow
+(`loopNest`); a reload with a single use where it is placed, or used only by
+φ copies at its block's end, is dropped and the use reads the cell; and the
+allocator spills the values with the least use weight, each use counting 8
+to its loop depth (`useWeight`), instead of the fewest uses. Two sources of extra moves that the
 split's φs exposed are avoided: a value feeding a join φ also prefers the registers of the loop φs
 that join feeds (`preferences`), so reloaded loop values return to their
 registers instead of forming a copy cycle on the back edge (b02_primes), and
