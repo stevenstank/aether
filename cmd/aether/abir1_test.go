@@ -296,14 +296,18 @@ func TestABIR1Programs(t *testing.T) {
 	checkR1Programs(t, progs)
 	// Coalescing leaves most parameters in their own argument registers, so
 	// the permutations are emitted without it, and must run as the default
-	// build does.
+	// build does. Inlining would remove the calls of sink (D-066), so they
+	// are emitted without it too.
 	prog, ds := compile([]source{{"r1_perm.go", progs["r1_perm"]}})
 	if len(ds) > 0 {
 		t.Fatal(ds)
 	}
+	if err := optimize(prog, buildPasses...); err != nil {
+		t.Fatal(err)
+	}
 	plain := r1Options
 	plain.Coalesce = false
-	asm, err := emitProgramWith(prog, plain)
+	asm, err := amd64.EmitWith(prog, plain)
 	if err != nil {
 		t.Fatal(err)
 	}

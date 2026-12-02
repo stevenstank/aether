@@ -27,7 +27,8 @@ what is supported is in [SEMANTICS.md](SEMANTICS.md).
 | 12. Terminal UI | `aether tui`, with mouse support | D-061 |
 | 13. Documentation consolidation | Phase reports, review logs, and experiment diaries removed; each document describes the current compiler; `VISION.md` merged into the README; `aether help` brought up to date | — |
 | 14. Runtime optimization I | From the 2026-12-01 comparison with gc: goroutine stacks kept until idle for a collection cycle (A1, done); free heap pages kept up to the next cycle's budget and released when the heap grows past them (B1 with X, done) | D-062, D-063 |
-| 15. Register allocation I | In progress. Values live across calls split, in registers between calls (step 1); stores placed and spills weighted by loop depth, single uses read from cells (step 2); `float64` values in vector registers (step 3) | D-064, D-065 |
+| 15. Register allocation I | Values live across calls split, in registers between calls (step 1); stores placed and spills weighted by loop depth, single uses read from cells (step 2); `float64` values in vector registers (step 3) | D-064, D-065 |
+| 16. Inlining and aggregates | In progress. Inlining of small direct calls (step 1) | D-066 |
 
 ## Reliability campaign
 
@@ -52,7 +53,7 @@ Items referred to elsewhere:
 
 ## Current state
 
-Phases 0–14 are complete. Aether compiles the subset defined in
+Phases 0–15 are complete. Aether compiles the subset defined in
 [SEMANTICS.md](SEMANTICS.md). Phase 14 carried out the runtime memory-release
 items (A1, B1 with X) of the optimization roadmap in `benchmarks/2026-12-01-gc`;
 their measurements are in `benchmarks/2026-12-02-runtime-b1x`.

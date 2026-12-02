@@ -434,7 +434,7 @@ var compiledVariants = []string{"slot", "ssa", "ra", "isel", "abir1", "two", "fo
 // compiledPipeline reports whether variant is one of the default build's
 // pipeline with some of its passes and options: two, fold, dce, or copy.
 func compiledPipeline(variant string) bool {
-	return variant == "two" || variant == "fold" || variant == "dce" || variant == "copy" || variant == "split" || variant == "xmm"
+	return variant == "two" || variant == "fold" || variant == "dce" || variant == "copy" || variant == "split" || variant == "xmm" || variant == "inline"
 }
 
 // benchPasses are the passes of a compiled variant: none before fold.
@@ -442,7 +442,7 @@ func benchPasses(variant string) []pass {
 	switch variant {
 	case "fold":
 		return []pass{opt.Fold}
-	case "dce", "copy", "split", "xmm":
+	case "dce", "copy", "split", "xmm", "inline":
 		return buildPasses
 	}
 	return nil
@@ -459,14 +459,21 @@ func benchEmit(t *testing.T, name string, src []byte, variant string) (*ir.Progr
 	// aether build produced from D-031, two adds the register forms of
 	// arith.go, fold folds constants (opt.Fold), dce also removes dead code
 	// (opt.DCE), copy also coalesces, split also splits values live across
-	// calls (D-064), and xmm, which also keeps F64 values in vector
-	// registers (D-065), is what aether build produces now.
+	// calls (D-064), xmm also keeps F64 values in vector registers (D-065),
+	// and inline, which also inlines calls (opt.Inline, D-066), is what
+	// aether build produces now.
 	if variant == "isel" || variant == "abir1" || compiledPipeline(variant) {
+		late := variant == "xmm" || variant == "inline"
 		opts := amd64.EmitOptions{Registers: true, Select: true, ABIR1: variant != "isel", TwoAddress: compiledPipeline(variant),
-			Coalesce: variant == "copy" || variant == "split" || variant == "xmm",
-			Split:    variant == "split" || variant == "xmm", FloatRegs: variant == "xmm"}
+			Coalesce: variant == "copy" || variant == "split" || late,
+			Split:    variant == "split" || late, FloatRegs: late}
 		if err := optimize(prog, benchPasses(variant)...); err != nil {
 			t.Fatalf("%s: %v", name, err)
+		}
+		if variant == "inline" {
+			if _, err := opt.Inline(prog); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
 		}
 		asm, err := amd64.EmitWith(prog, opts)
 		if err != nil {

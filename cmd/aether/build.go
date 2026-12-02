@@ -157,7 +157,7 @@ func promotable(f *ir.Func) bool {
 
 // emitProgram is the backend of aether build (D-027): it promotes every
 // function of prog within the limits to SSA form (ir.Promote, D-006), in
-// place, folds its constants (opt.Fold), and emits it with values in registers (RA-0, D-026), coalesced, and instruction
+// place, folds its constants (opt.Fold), inlines small calls (opt.Inline, D-066), and emits it with values in registers (RA-0, D-026), coalesced, and instruction
 // selection (D-029), which checks every allocation and selection. Any failure is a bug in Aether, not in the program.
 func emitProgram(prog *ir.Program) ([]byte, error) {
 	return emitProgramWith(prog, amd64.EmitOptions{Registers: true, Select: true, ABIR1: true, TwoAddress: true, Coalesce: true, Split: true, FloatRegs: true})
@@ -171,6 +171,9 @@ func emitProgram(prog *ir.Program) ([]byte, error) {
 // which then verifies nothing.
 func emitProgramWith(prog *ir.Program, opts amd64.EmitOptions) ([]byte, error) {
 	if err := optimize(prog, buildPasses...); err != nil {
+		return nil, err
+	}
+	if _, err := opt.Inline(prog); err != nil {
 		return nil, err
 	}
 	var changed []*ir.Func

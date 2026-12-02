@@ -1937,6 +1937,68 @@ float operation and gc's edge cases, with FloatRegs), and
 
 ---
 
+## D-066: Inlining of direct calls
+
+**Status:** Accepted (2026-12-02), on the owner's instruction to implement
+step 1 of Phase 16. Adds a stage to `aether build`'s optimizer (D-027); no IR,
+runtime, or convention change.
+
+**Decision.**
+- **Where.** After promotion, folding, and DCE of every function,
+  `opt.Inline` visits the functions callees first, by the strongly connected
+  components of the direct calls, so a callee is inlined as it will be
+  emitted, its own calls inlined. Each function changed is folded and
+  DCE'd again. `-O0` does not inline.
+- **Mechanics** (`ir.Inline`). The callee's SSA body is cloned: params become
+  the call's args, its memory objects new ones of the caller, its positions the
+  call's (positions are in the caller's file). Its entry joins the call's block;
+  each `ret` jumps to the rest of that block, which with a single `ret` is the
+  `ret`'s own block, so a single-block callee adds no block; several `ret`s
+  join with a phi per result, which replaces the call's value or its tuple's
+  extracts. Every instruction of the callee is kept in order, `preempt`
+  included.
+- **Policy** (`opt/inline.go`). A `call` is inlined if the callee is in SSA
+  form, returns, is not recursive (in no cyclic component), and costs at most
+  60 (instructions other than `param`, `const`, `jump`, `ret`) at a call on a
+  cycle of the caller's blocks, 20 elsewhere; its memory objects total at
+  most 256 bytes; and the caller stays within 1,200 values and, if
+  recursive, gains at most 256 bytes of memory objects. Indirect calls are not
+  inlined. Unreferenced callees stay in the program.
+
+**Why the semantics hold.** Everything a call does that a program can
+observe is in the IR: no traceback is written (D-043), unwinding is explicit
+checks after calls, `.rframe` is copied by the callee's own instructions,
+and a memory object is only read where written since it came into being, so
+one reused per call of the caller is indistinguishable from one per call of
+the callee. What changes is the native stack: no frame for the callee, a larger
+caller frame. Recursion is never inlined, so every level of a recursion keeps
+its prologue's stack check and preemption at entry (D-060); an inlined
+callee's entry `preempt` becomes an ordinary one, so an inlined body is
+preempted where it was. The 1,200-value bound keeps functions below the
+allocator's 2,000 (D-027) with room for the split's copies (D-064).
+
+**Evidence** (`TestBenchCmpProfile`, executed instructions at the smallest
+sizes, against D-065): g06 −59%, g03 −37%, g10 −28%, g12 −24%, g07 −14%, the
+channel and scheduler workloads c01–c05, c07 −18% to −33%, g13 −12%;
+recursive and call-free workloads unchanged. Budgets: above 60 nothing ran
+fewer instructions; 60 at every call made the `fmt` program's `.text` 42%
+larger, 60 in loops and 20 elsewhere 28%, with the same instructions within
+5%.
+
+**Consequences.** Larger code and slower builds of big programs (medians
+of 5 pinned builds, WSL2): `.text` and `aether build` time +28% and +15% for
+`s02_fmt` (1.08 to 1.25 s), +27% and +24% for `testdata/std/json.go`, +25%
+and +23% for `testdata/net/http.go` (22.5 to 27.6 s); a workload without
+imports, +7–16% and 3–4 ms. Run time (9 pinned rounds, largest sizes,
+against D-065): g03 0.56×, g06 0.61×, g07 0.76×, c04 0.76×, c02 0.81×, c01
+0.86×, c05 0.87×, g12 0.86×, g13 0.89×, g10 0.91×; g01 and g08 unchanged. Struct temporaries of inlined calls are still memory objects, which
+scalar replacement (Phase 16 step 2) can then remove. Tests: `TestInlineSingleBlock`,
+`TestInlineJoin`, `TestInlineLoopCallee`, `TestInlineErrors` (`internal/ir`),
+`TestCallSCCs`, `TestInlinePolicy`, `TestInlineHot`, `TestInlineValueLimit`
+(`internal/opt`), `TestInlineSuite`, `TestInlinePrograms` (`cmd/aether`).
+
+---
+
 ## Research notes
 
 Throwaway experiments run outside the repository on Ubuntu 24.04 under WSL2

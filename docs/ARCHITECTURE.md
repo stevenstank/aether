@@ -22,13 +22,15 @@ to [DECISIONS.md](DECISIONS.md), which wins if the two disagree.
                                 ▼
               SSA promotion, constant folding, dead code elimination (D-006, D-027)
                                 ▼
+              inlining, then folding and DCE again (D-066)
+                                ▼
               amd64 backend: register allocation, instruction selection,
               frames, ABI-R1 calls, GNU assembly (D-026, D-029, D-031)
                                 ▼
   prog.s + runtime rt/*.s ──► as ──► ld -static ──► ELF executable   (D-007, D-008)
 ```
 
-`aether build -O0` skips promotion, folding, and register allocation and
+`aether build -O0` skips promotion, folding, inlining, and register allocation and
 emits every value in a stack cell, with the stack calling convention ABI-S0
 (D-028).
 
@@ -258,6 +260,9 @@ violated operation precondition as an interpreter error, never as a Go panic.
   branches on constants, phis with one value; removes unreachable blocks.
 - **Dead code elimination** (`opt.DCE`): keeps instructions with effects and
   their operands, transitively.
+- **Inlining** (`opt.Inline`, mechanics in `ir.Inline`, D-066): after the two
+  above on every function, direct calls of small non-recursive callees,
+  callees first, then both again in each function changed.
 
 Copy propagation has nothing to do after promotion. The remaining register
 moves are reduced by coalescing in register allocation
@@ -491,7 +496,7 @@ Everything is under one module.
 | `internal/lower` | typed syntax → IR | `frontend`, `ir`, `diag` |
 | `internal/ir` | IR, builder, verifier, printer, dominators, SSA promotion | nothing; no `go/*` |
 | `internal/interp` | IR interpreter | `ir` |
-| `internal/opt` | constant folding, dead code elimination | `ir` |
+| `internal/opt` | constant folding, dead code elimination, inlining | `ir` |
 | `internal/amd64` | backend; runtime sources in `rt/*.s` | `ir`; no `go/*` |
 | `internal/toolchain` | find, identify, and run `as` and `ld` | — |
 | `internal/tui` | terminal UI (D-061) | `diag` only; compiles through a runner from `cmd/aether` |
