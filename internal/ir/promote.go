@@ -31,18 +31,23 @@ func Promote(f *Func) error {
 	if len(d.Preds(f.Entry())) > 0 {
 		return errors.New("promote: func " + f.Name + ": an edge enters the entry block")
 	}
+	_, err := promote(f, d)
+	return err
+}
+
+// promote is Promote's work, given f's dominators, for a function in
+// ordinary form or, with slots Scalarize made, in SSA form: phis f already
+// has keep their place, before the new ones, and their uses of loads are
+// rewritten too. If a load has no reaching store, or a phi no value along
+// an edge, it returns the slot, and an error, leaving f unchanged.
+func promote(f *Func, d *DomTree) (*Slot, error) {
 	n, ns := len(f.Blocks), len(f.Slots)
 	phis, slotOf := placePhis(f, d)
 
 	// Rename over the dominator tree, keeping for each slot a stack of the
 	// values that reach the current block. Changes are recorded and applied
 	// only at the end, so that an error leaves f unchanged.
-	type rewrite struct {
-		in  *Instr
-		arg int
-		v   *Instr
-	}
-	var rewrites []rewrite
+	var bad *Slot
 	repl := map[*Instr]*Instr{}              // each load's value
 	incoming := map[*Instr]map[Edge]*Instr{} // each phi's value along each edge
 	current := make([][]*Instr, ns)          // the stacks
@@ -67,15 +72,11 @@ func Promote(f *Func) error {
 			push(slotOf[phi], phi)
 		}
 		for _, in := range b.Instrs {
-			for j, a := range in.Args {
-				if v, ok := repl[a]; ok {
-					rewrites = append(rewrites, rewrite{in, j, v})
-				}
-			}
 			switch in.Op {
 			case Load:
 				v := top(in.Slot.ID)
 				if v == nil {
+					bad = in.Slot
 					return fr, errors.New("promote: func " + f.Name + ": load of " + in.Slot.Name + " with no reaching store")
 				}
 				repl[in] = v
@@ -91,6 +92,7 @@ func Promote(f *Func) error {
 			for _, phi := range phis[t.ID] {
 				v := top(slotOf[phi])
 				if v == nil {
+					bad = f.Slots[slotOf[phi]]
 					return fr, errors.New("promote: func " + f.Name + ": no value of " + f.Slots[slotOf[phi]].Name + " along an edge into a phi")
 				}
 				if incoming[phi] == nil {
@@ -103,7 +105,7 @@ func Promote(f *Func) error {
 	}
 	fr, err := enter(f.Entry())
 	if err != nil {
-		return err
+		return bad, err
 	}
 	for walk := []frame{fr}; len(walk) > 0; {
 		fr := &walk[len(walk)-1]
@@ -119,7 +121,7 @@ func Promote(f *Func) error {
 		fr.next++
 		next, err := enter(kid)
 		if err != nil {
-			return err
+			return bad, err
 		}
 		walk = append(walk, next)
 	}
@@ -144,12 +146,24 @@ func Promote(f *Func) error {
 			}
 		}
 	}
-	for _, r := range rewrites {
-		r.in.Args[r.arg] = r.v
+	// Every use of a load, a phi's along a back edge included, takes its
+	// value; a store's value was already resolved when it was renamed.
+	for _, b := range f.Blocks {
+		for _, in := range b.Instrs {
+			for j, a := range in.Args {
+				if v, ok := repl[a]; ok {
+					in.Args[j] = v
+				}
+			}
+		}
 	}
 	for _, b := range f.Blocks {
-		instrs := append([]*Instr(nil), phis[b.ID]...)
-		for _, in := range b.Instrs {
+		k := 0 // b's existing phis, before the new ones
+		for k < len(b.Instrs) && b.Instrs[k].Op == Phi {
+			k++
+		}
+		instrs := append(slices.Clone(b.Instrs[:k]), phis[b.ID]...)
+		for _, in := range b.Instrs[k:] {
 			if in.Op != Load && in.Op != Store {
 				instrs = append(instrs, in)
 			}
@@ -157,7 +171,7 @@ func Promote(f *Func) error {
 		b.Instrs = instrs
 	}
 	f.Slots, f.SSA = nil, true
-	return nil
+	return nil, nil
 }
 
 // placePhis places the phis of f's slots, by block and in slot order within

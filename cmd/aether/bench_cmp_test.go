@@ -636,7 +636,7 @@ func TestBenchCmpBinary(t *testing.T) {
 
 // benchCmpVariant is the compiled variant TestBenchCmpProfile profiles:
 // aether build's.
-var benchCmpVariant = "inline"
+var benchCmpVariant = "sroa"
 
 // TestBenchCmpProfile counts, at each workload's smallest size, the
 // instructions Aether's executable runs, with the profiler of

@@ -22,7 +22,7 @@ to [DECISIONS.md](DECISIONS.md), which wins if the two disagree.
                                 ▼
               SSA promotion, constant folding, dead code elimination (D-006, D-027)
                                 ▼
-              inlining, then folding and DCE again (D-066)
+              inlining, scalar replacement, then folding and DCE again (D-066, D-067)
                                 ▼
               amd64 backend: register allocation, instruction selection,
               frames, ABI-R1 calls, GNU assembly (D-026, D-029, D-031)
@@ -263,6 +263,10 @@ violated operation precondition as an interpreter error, never as a Go panic.
 - **Inlining** (`opt.Inline`, mechanics in `ir.Inline`, D-066): after the two
   above on every function, direct calls of small non-recursive callees,
   callees first, then both again in each function changed.
+- **Scalar replacement** (`ir.Scalarize`, D-067): after inlining, each frame
+  memory object whose address only reaches field loads and stores at constant
+  offsets becomes SSA values, one per field, unless a field's reaching store
+  cannot be proved; then folding and DCE again.
 
 Copy propagation has nothing to do after promotion. The remaining register
 moves are reduced by coalescing in register allocation
@@ -494,7 +498,7 @@ Everything is under one module.
 | `internal/rangefunc` | range over functions (D-055) | `frontend`, `diag` |
 | `internal/gate` | subset gate | `frontend`, `diag` |
 | `internal/lower` | typed syntax → IR | `frontend`, `ir`, `diag` |
-| `internal/ir` | IR, builder, verifier, printer, dominators, SSA promotion | nothing; no `go/*` |
+| `internal/ir` | IR, builder, verifier, printer, dominators, SSA promotion, inlining and scalar replacement mechanics | nothing; no `go/*` |
 | `internal/interp` | IR interpreter | `ir` |
 | `internal/opt` | constant folding, dead code elimination, inlining | `ir` |
 | `internal/amd64` | backend; runtime sources in `rt/*.s` | `ir`; no `go/*` |

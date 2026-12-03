@@ -79,6 +79,8 @@ new entry. Measurements cited here are recorded in full under
 | D-063 | Free heap pages kept up to the next cycle's budget | Accepted |
 | D-064 | Live ranges split at calls; the `copy` operation | Accepted |
 | D-065 | `float64` values in vector registers | Accepted |
+| D-066 | Inlining of direct calls | Accepted |
+| D-067 | Scalar replacement of frame memory objects | Accepted |
 
 ---
 
@@ -1996,6 +1998,68 @@ scalar replacement (Phase 16 step 2) can then remove. Tests: `TestInlineSingleBl
 `TestInlineJoin`, `TestInlineLoopCallee`, `TestInlineErrors` (`internal/ir`),
 `TestCallSCCs`, `TestInlinePolicy`, `TestInlineHot`, `TestInlineValueLimit`
 (`internal/opt`), `TestInlineSuite`, `TestInlinePrograms` (`cmd/aether`).
+
+---
+
+## D-067: Scalar replacement of frame memory objects
+
+**Status:** Accepted (2026-12-03), on the owner's instruction to implement
+step 2 of Phase 16. Adds a stage to `aether build`'s optimizer after
+inlining (D-066); amends D-034's "promotion applies only to slots". No IR
+operation, runtime, or convention change.
+
+**Decision.**
+- **What** (`ir.Scalarize`, `scalarCandidates`). A local memory object of an
+  SSA function is replaced by one SSA value per field if every use of every
+  `addr` of it is the address operand of an `ldm` or `stm` at a `const`
+  offset (so the address reaches no call, `move`, `padd`, phi, or store, and
+  no other access can reach its bytes); each offset is always accessed with
+  one type; no two fields overlap; it has at most 16 fields; and all its
+  accesses are in reachable blocks. Heap objects (`alloc`) and global
+  objects are never candidates.
+- **How.** Each field becomes a slot and its accesses `load`s and `store`s,
+  and SSA promotion's renaming (D-025, `promote`) runs again, now also on a
+  function already in SSA form: its existing phis keep their place and their
+  uses of a load, along a back edge too, take the load's value. Promotion
+  fails, changing nothing, when a load or a phi has no store on some path; the
+  object it names is then restored with all its accesses and the rest retried,
+  so an object whose reaching stores cannot be proved stays in memory. Only
+  the `ldm`, `stm`, and `addr` of objects replaced are removed; nothing moves.
+  Objects with no access left are dropped. Each function changed is folded
+  and DCE'd again. `-O0` does not scalarize.
+- An access at a `const` offset outside the object, or not a multiple of its
+  size, is valid IR when it never runs (an index folded to a constant behind
+  a bounds check), so the verifier accepts it and the object stays in memory.
+
+**Why the semantics hold.** With its address confined to field accesses at
+known offsets, an object's bytes are written and read only by those
+accesses, which never overlap partially, so each load reads exactly the
+bytes of the last store to its field, of the same type, already canonical
+(D-023). Calls, `move`, and other objects cannot reach it, so no memory
+access is reordered.
+
+**Evidence** (`TestBenchCmpProfile`, smallest sizes, against D-066): g10
+−48% instructions (586.5M to 304.9M) and −83% non-cell memory operations,
+g05 −14%, g07 −3%, g13 −3%; the others unchanged, frame-cell traffic
+unchanged. Over the S2 suite and workloads (`TestScalarizeSuite`) 3,467
+objects replaced and 815 kept, mostly passed to calls that are not inlined
+(508) or indexed at variable offsets (196); none was kept for want of a
+reaching store.
+
+**Consequences** (against D-066, WSL2, CPU 6 pinned). Run time (9 rounds,
+medians): g10 0.30× at all three sizes (2,121 to 645 ms at 400,000; 6.8× to
+2.1× gc's), g13 0.89× at its smallest size, the rest within ±3% except two.
+g07 at 30M 1.06× and at 100M 0.92× is placement: at eight code offsets its
+median of medians is 0.997×. g05 is 1.04× at every size and every offset,
+unresolved: its six counters move from the frame to registers with no copy
+or spill, 14% fewer instructions, the same branches; the loop is denser (about
+14 branches in 115 bytes, 200 before), a possible but unverified cause. Code
+smaller: `.text` −10% for g10, −0.8% for `s02_fmt`, −1.0% for
+`testdata/std/json.go` and `testdata/net/http.go`. Build time (medians of 5)
+within ±3%: `s02_fmt` 1.23 to 1.27 s, `net/http` 27.3 to 27.2 s. Tests: `TestScalarizeStraight`, `TestScalarizeJoin`,
+`TestScalarizeKept`, `TestScalarizeUnused`, `TestVerifyScalarized`
+(`internal/ir`), `TestScalarizeSuite`, `TestScalarizePrograms`
+(`cmd/aether`).
 
 ---
 

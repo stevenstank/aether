@@ -434,7 +434,7 @@ var compiledVariants = []string{"slot", "ssa", "ra", "isel", "abir1", "two", "fo
 // compiledPipeline reports whether variant is one of the default build's
 // pipeline with some of its passes and options: two, fold, dce, or copy.
 func compiledPipeline(variant string) bool {
-	return variant == "two" || variant == "fold" || variant == "dce" || variant == "copy" || variant == "split" || variant == "xmm" || variant == "inline"
+	return variant == "two" || variant == "fold" || variant == "dce" || variant == "copy" || variant == "split" || variant == "xmm" || variant == "inline" || variant == "sroa"
 }
 
 // benchPasses are the passes of a compiled variant: none before fold.
@@ -442,7 +442,7 @@ func benchPasses(variant string) []pass {
 	switch variant {
 	case "fold":
 		return []pass{opt.Fold}
-	case "dce", "copy", "split", "xmm", "inline":
+	case "dce", "copy", "split", "xmm", "inline", "sroa":
 		return buildPasses
 	}
 	return nil
@@ -460,18 +460,23 @@ func benchEmit(t *testing.T, name string, src []byte, variant string) (*ir.Progr
 	// arith.go, fold folds constants (opt.Fold), dce also removes dead code
 	// (opt.DCE), copy also coalesces, split also splits values live across
 	// calls (D-064), xmm also keeps F64 values in vector registers (D-065),
-	// and inline, which also inlines calls (opt.Inline, D-066), is what
-	// aether build produces now.
+	// inline also inlines calls (opt.Inline, D-066), and sroa, which also
+	// scalarizes memory objects (D-067), is what aether build produces now.
 	if variant == "isel" || variant == "abir1" || compiledPipeline(variant) {
-		late := variant == "xmm" || variant == "inline"
+		late := variant == "xmm" || variant == "inline" || variant == "sroa"
 		opts := amd64.EmitOptions{Registers: true, Select: true, ABIR1: variant != "isel", TwoAddress: compiledPipeline(variant),
 			Coalesce: variant == "copy" || variant == "split" || late,
 			Split:    variant == "split" || late, FloatRegs: late}
 		if err := optimize(prog, benchPasses(variant)...); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if variant == "inline" {
+		if variant == "inline" || variant == "sroa" {
 			if _, err := opt.Inline(prog); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+		}
+		if variant == "sroa" {
+			if _, err := scalarize(prog); err != nil {
 				t.Fatalf("%s: %v", name, err)
 			}
 		}

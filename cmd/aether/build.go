@@ -157,7 +157,7 @@ func promotable(f *ir.Func) bool {
 
 // emitProgram is the backend of aether build (D-027): it promotes every
 // function of prog within the limits to SSA form (ir.Promote, D-006), in
-// place, folds its constants (opt.Fold), inlines small calls (opt.Inline, D-066), and emits it with values in registers (RA-0, D-026), coalesced, and instruction
+// place, folds its constants (opt.Fold), inlines small calls (opt.Inline, D-066), scalarizes memory objects (D-067), and emits it with values in registers (RA-0, D-026), coalesced, and instruction
 // selection (D-029), which checks every allocation and selection. Any failure is a bug in Aether, not in the program.
 func emitProgram(prog *ir.Program) ([]byte, error) {
 	return emitProgramWith(prog, amd64.EmitOptions{Registers: true, Select: true, ABIR1: true, TwoAddress: true, Coalesce: true, Split: true, FloatRegs: true})
@@ -176,6 +176,9 @@ func emitProgramWith(prog *ir.Program, opts amd64.EmitOptions) ([]byte, error) {
 	if _, err := opt.Inline(prog); err != nil {
 		return nil, err
 	}
+	if _, err := scalarize(prog); err != nil {
+		return nil, err
+	}
 	var changed []*ir.Func
 	for _, f := range prog.Funcs {
 		if f.SSA {
@@ -187,6 +190,33 @@ func emitProgramWith(prog *ir.Program, opts amd64.EmitOptions) ([]byte, error) {
 	}
 	opts.Verified = true
 	return amd64.EmitWith(prog, opts)
+}
+
+// scalarize replaces the memory objects of prog's functions in SSA form
+// whose accesses are all fields by SSA values (ir.Scalarize, D-067), after
+// inlining, which exposes most of them, and folds constants and removes dead
+// code in each function changed. It reports the objects replaced.
+func scalarize(prog *ir.Program) (int, error) {
+	n := 0
+	for _, f := range prog.Funcs {
+		if !f.SSA {
+			continue
+		}
+		k, err := ir.Scalarize(f)
+		if err != nil {
+			return n, err
+		}
+		if k == 0 {
+			continue
+		}
+		n += k
+		for _, p := range buildPasses {
+			if _, err := p(f); err != nil {
+				return n, err
+			}
+		}
+	}
+	return n, nil
 }
 
 // A pass transforms an SSA function in place and reports whether it changed
