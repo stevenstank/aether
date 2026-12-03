@@ -22,7 +22,7 @@ to [DECISIONS.md](DECISIONS.md), which wins if the two disagree.
                                 ▼
               SSA promotion, constant folding, dead code elimination (D-006, D-027)
                                 ▼
-              inlining, scalar replacement, then folding and DCE again (D-066, D-067)
+              inlining, scalar replacement, nil checks, then folding and DCE (D-066–D-068)
                                 ▼
               amd64 backend: register allocation, instruction selection,
               frames, ABI-R1 calls, GNU assembly (D-026, D-029, D-031)
@@ -267,6 +267,9 @@ violated operation precondition as an interpreter error, never as a Go panic.
   memory object whose address only reaches field loads and stores at constant
   offsets becomes SSA values, one per field, unless a field's reaching store
   cannot be proved; then folding and DCE again.
+- **Redundant nil checks** (`opt.NilChecks`, D-068): comparisons with nil of
+  pointers proved not nil, by provenance or a dominating check of the same
+  value, become constants; folding removes the branch.
 
 Copy propagation has nothing to do after promotion. The remaining register
 moves are reduced by coalescing in register allocation

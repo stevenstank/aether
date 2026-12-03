@@ -380,7 +380,9 @@ func TestSelectShapes(t *testing.T) {
 	s0 := map[string]bool{"result": true, "argument": true}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			src := "package main\n\nvar g int\n\nfunc h(a int) {}\n\nfunc f(x, y int) int {\n" + c.body + "\nreturn 0\n}\n\nfunc main() { println(f(1, 2), g); h(0) }\n"
+			// h is recursive, so never inlined (D-066): the argument's
+			// store stays.
+			src := "package main\n\nvar g int\n\nfunc h(a int) {\nif a > 9 {\nh(a - 1)\n}\n}\n\nfunc f(x, y int) int {\n" + c.body + "\nreturn 0\n}\n\nfunc main() { println(f(1, 2), g); h(0) }\n"
 			prog, ds := compile([]source{{"p.go", []byte(src)}})
 			if len(ds) > 0 {
 				t.Fatal(ds)

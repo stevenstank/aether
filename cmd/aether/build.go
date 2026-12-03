@@ -157,7 +157,7 @@ func promotable(f *ir.Func) bool {
 
 // emitProgram is the backend of aether build (D-027): it promotes every
 // function of prog within the limits to SSA form (ir.Promote, D-006), in
-// place, folds its constants (opt.Fold), inlines small calls (opt.Inline, D-066), scalarizes memory objects (D-067), and emits it with values in registers (RA-0, D-026), coalesced, and instruction
+// place, folds its constants (opt.Fold), inlines small calls (opt.Inline, D-066), scalarizes memory objects (D-067), removes redundant nil checks (D-068), and emits it with values in registers (RA-0, D-026), coalesced, and instruction
 // selection (D-029), which checks every allocation and selection. Any failure is a bug in Aether, not in the program.
 func emitProgram(prog *ir.Program) ([]byte, error) {
 	return emitProgramWith(prog, amd64.EmitOptions{Registers: true, Select: true, ABIR1: true, TwoAddress: true, Coalesce: true, Split: true, FloatRegs: true})
@@ -177,6 +177,9 @@ func emitProgramWith(prog *ir.Program, opts amd64.EmitOptions) ([]byte, error) {
 		return nil, err
 	}
 	if _, err := scalarize(prog); err != nil {
+		return nil, err
+	}
+	if _, err := nilChecks(prog); err != nil {
 		return nil, err
 	}
 	var changed []*ir.Func
@@ -210,6 +213,34 @@ func scalarize(prog *ir.Program) (int, error) {
 			continue
 		}
 		n += k
+		for _, p := range buildPasses {
+			if _, err := p(f); err != nil {
+				return n, err
+			}
+		}
+	}
+	return n, nil
+}
+
+// nilChecks removes the nil checks of prog's functions in SSA form that
+// provenance or a dominating check proves redundant (opt.NilChecks, D-068),
+// after inlining and scalarization, which bring checks of one pointer
+// together, and folds and removes dead code in each function changed. It
+// reports the functions changed.
+func nilChecks(prog *ir.Program) (int, error) {
+	n := 0
+	for _, f := range prog.Funcs {
+		if !f.SSA {
+			continue
+		}
+		changed, err := opt.NilChecks(f)
+		if err != nil {
+			return n, err
+		}
+		if !changed {
+			continue
+		}
+		n++
 		for _, p := range buildPasses {
 			if _, err := p(f); err != nil {
 				return n, err

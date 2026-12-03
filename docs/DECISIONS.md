@@ -81,6 +81,7 @@ new entry. Measurements cited here are recorded in full under
 | D-065 | `float64` values in vector registers | Accepted |
 | D-066 | Inlining of direct calls | Accepted |
 | D-067 | Scalar replacement of frame memory objects | Accepted |
+| D-068 | Removal of redundant nil checks | Accepted |
 
 ---
 
@@ -2059,6 +2060,48 @@ smaller: `.text` −10% for g10, −0.8% for `s02_fmt`, −1.0% for
 within ±3%: `s02_fmt` 1.23 to 1.27 s, `net/http` 27.3 to 27.2 s. Tests: `TestScalarizeStraight`, `TestScalarizeJoin`,
 `TestScalarizeKept`, `TestScalarizeUnused`, `TestVerifyScalarized`
 (`internal/ir`), `TestScalarizeSuite`, `TestScalarizePrograms`
+(`cmd/aether`).
+
+---
+
+## D-068: Removal of redundant nil checks
+
+**Status:** Accepted (2026-12-03), on the owner's instruction to implement
+step 3 of Phase 16. Adds a stage to `aether build`'s optimizer after
+scalarization (D-067); no IR, runtime, or convention change. Lowering still
+checks before every access (D-035).
+
+**Decision** (`opt.NilChecks`). An `eq` or `ne` of a `ptr` with `const ptr 0`
+becomes its constant result where the pointer is proved not nil; folding then
+removes the branch and the panic or unwinding it guards. Proofs:
+- **Provenance**, everywhere: `alloc` (a zero-size one is
+  `aether.zerobase`), `addr`, `str`, `funcaddr`; `padd` of a pointer not nil
+  (its precondition keeps it in the object, or it is its operand); a phi all
+  of whose values are not nil (greatest fixed point, so loops qualify).
+- **A dominating comparison of the same SSA value**: in the blocks dominated
+  by the branch's not-nil successor, if that successor's only predecessor is
+  the branch's block.
+Nothing is inferred from loads, calls, parameters, globals, earlier
+accesses, or a check of another value, even one derived from the pointer.
+
+**Why the semantics hold.** Only comparisons whose result is already
+determined are replaced; no check that could fail is removed and nothing
+moves, so every nil dereference panics where and when it did.
+
+**Evidence** (`TestBenchCmpProfile`, smallest sizes, against D-067): g10
+−11.8% instructions (the 13 checks of its `main`, all removed: the same count
+as removing every check, measured unsoundly as an upper bound), g11 −37%, m02
+−16%, g06 −9%, g07 −4%, m01 −4%, m03 −4%; the rest unchanged. Over the S2
+suite and workloads, nil comparisons 6,910 to 4,706.
+
+**Consequences** (against D-067, WSL2, CPU 6 pinned). Run time (9 rounds,
+medians): g10 0.88× at all sizes (646 to 568 ms at 400,000; 2.07× to 1.81×
+gc's), m02 0.94–0.97×, the rest within ±3% except g06 (1.04–1.07×) and g07
+(1.14–1.22×), both placement: at eight code offsets their medians of medians
+are 0.996× and 0.81×. g05 (D-067's unresolved regression) unchanged, 1.00×.
+`.text` −12% for `s02_fmt`, −9% for `testdata/std/json.go`, −10% for
+`testdata/net/http.go`; build time (medians of 5) down 1–5%. Tests: `TestNilChecks`
+(`internal/opt`), `TestNilChecksSuite`, `TestNilCheckPrograms`
 (`cmd/aether`).
 
 ---

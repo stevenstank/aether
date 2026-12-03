@@ -28,7 +28,7 @@ what is supported is in [SEMANTICS.md](SEMANTICS.md).
 | 13. Documentation consolidation | Phase reports, review logs, and experiment diaries removed; each document describes the current compiler; `VISION.md` merged into the README; `aether help` brought up to date | — |
 | 14. Runtime optimization I | From the 2026-12-01 comparison with gc: goroutine stacks kept until idle for a collection cycle (A1, done); free heap pages kept up to the next cycle's budget and released when the heap grows past them (B1 with X, done) | D-062, D-063 |
 | 15. Register allocation I | Values live across calls split, in registers between calls (step 1); stores placed and spills weighted by loop depth, single uses read from cells (step 2); `float64` values in vector registers (step 3) | D-064, D-065 |
-| 16. Inlining and aggregates | In progress. Inlining of small direct calls (step 1); scalar replacement of frame memory objects (step 2) | D-066, D-067 |
+| 16. Inlining and aggregates | In progress. Inlining of small direct calls (step 1); scalar replacement of frame memory objects (step 2); redundant nil checks (step 3) | D-066, D-067, D-068 |
 
 ## Reliability campaign
 
