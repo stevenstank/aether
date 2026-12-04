@@ -353,6 +353,23 @@ before and after, on these workloads.
 | 9 | **Bounds- and nil-check elimination; division by constants** | B6 | g04, g09, g14, g07 | medium: needs a range analysis that is proven correct | medium: a wrong elimination is a missed panic |
 | 10 | **Compile speed: preassembled runtime objects**, and caching compiled standard packages | `as` 54–67% of `aether build`; `fmt` 868 ms per build | builds 23–30 ms → perhaps 10 ms; `fmt` programs 5.4× → near gc | medium; D-008 revisit trigger is already met | low; reproducibility (M1 P3, P6) must still hold |
 
+**Outcome** (added at the project's closure, 2026-12-04; the table above is
+unchanged). Phases 14 to 16 carried out part of this roadmap; each decision
+entry has the measurements:
+
+| # | Outcome |
+|---|---|
+| 1 | Done, Phase 14 (A1, D-062): freed stack slots keep their pages and are released after a collection cycle in which they stayed free; measured in [2026-12-01-runtime-a1](../2026-12-01-runtime-a1/README.md) |
+| 2 | Done, Phase 14 (B1 with X, D-063); measured in [2026-12-01-runtime-b1](../2026-12-01-runtime-b1/README.md) and [2026-12-02-runtime-b1x](../2026-12-02-runtime-b1x/README.md) |
+| 3 | Done for `float64`, Phase 15 (D-065); `float32` stays in general registers |
+| 4 | Not done |
+| 5 | Not done. Phase 15 split values live across calls instead (D-064), which keeps them in registers between calls; callee-saved registers were considered there and not chosen |
+| 6 | Done for small direct calls, Phase 16 (D-066) |
+| 7 | In part, Phase 16 (D-067): frame memory objects reached only at constant offsets become SSA values; results in registers not done |
+| 8 | Not done |
+| 9 | In part, Phase 16 (D-068): redundant nil checks; bounds checks and division by constants not done |
+| 10 | Not done |
+
 Not recommended now: anything aimed at concurrency throughput (Aether
 already wins on one thread; multithreading is a new execution model, D-048),
 and any change for the `scale_stmts` gc pathology, which is gc's.

@@ -1,13 +1,16 @@
 # AGENTS.md: Working Rules for Aether
 
 Aether is an independent Go compiler written in Go, targeting Linux x86-64. Read
-`docs/ROADMAP.md` to find the current phase, and `docs/DECISIONS.md` before
-changing anything architectural.
+`docs/ROADMAP.md` §Final state for where it ended, and `docs/DECISIONS.md`
+before changing anything architectural.
 
 ## Scope
 
-- Work only on the current roadmap phase. Do not implement later-phase features
-  early.
+- **The project is closed** (2026-12-04, after Phase 16). There is no current
+  phase: no new phases, language or library features, or optimizations. A
+  change is limited to fixing a bug in existing scope, keeping the build and
+  tests working, or correcting the documentation, and follows every rule
+  below.
 - The supported Go subset is defined **only** by `docs/SEMANTICS.md`. Never
   describe Aether as a compatible Go compiler. Describe it as a compiler for a
   named subset.

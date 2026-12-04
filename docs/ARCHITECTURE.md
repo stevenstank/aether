@@ -349,8 +349,9 @@ doubles as the preemption check at function entry.
 Signed division by −1 avoids `idivq` (which faults on `MinInt / -1`), and shift
 counts at or above the width are handled with `cmov` (x86 masks the count).
 Floats are computed with SSE2: a `float64` in its vector register (D-065), a
-`float32`, which stays in a general register, in `%xmm0`/`%xmm1`. φs become parallel copies on each incoming edge, with critical edges
-split only in the emitted code. Globals and global memory objects are `.bss`
+`float32`, which stays in a general register, in `%xmm0`/`%xmm1`. φs become
+parallel copies on each incoming edge, with critical edges split only in the
+emitted code. Globals and global memory objects are `.bss`
 (pointer-free ones in section `aether_noscan`). Symbols with characters other
 than letters, digits, `_`, and `.` are quoted.
 
@@ -487,7 +488,7 @@ lowering emits as data; `defer`, goroutines, channels, and maps are generated
 IR; reflection uses full type descriptors emitted only for programs that
 import `reflect` or `internal/reflectlite`.
 
-## Candidate package boundaries
+## Package boundaries
 
 Packages exist only where there is code and tests for them (D-016).
 Everything is under one module.
@@ -503,7 +504,7 @@ Everything is under one module.
 | `internal/lower` | typed syntax → IR | `frontend`, `ir`, `diag` |
 | `internal/ir` | IR, builder, verifier, printer, dominators, SSA promotion, inlining and scalar replacement mechanics | nothing; no `go/*` |
 | `internal/interp` | IR interpreter | `ir` |
-| `internal/opt` | constant folding, dead code elimination, inlining | `ir` |
+| `internal/opt` | constant folding, dead code elimination, inlining, redundant nil checks | `ir` |
 | `internal/amd64` | backend; runtime sources in `rt/*.s` | `ir`; no `go/*` |
 | `internal/toolchain` | find, identify, and run `as` and `ld` | — |
 | `internal/tui` | terminal UI (D-061) | `diag` only; compiles through a runner from `cmd/aether` |
@@ -549,11 +550,18 @@ compiler (not test) code:
 If one run produces several classes, the code follows the precedence
 `internal`, `tool`, `invalid`, `unsupported`.
 
-## Open areas
+## Not implemented
+
+Development ended with Phase 16 (`ROADMAP.md` §Final state). These were never
+built:
 
 - Debug information (DWARF) is not emitted.
 - No escape analysis: every address-taken variable is on the heap.
-- No scalar replacement: arrays and structs always live in memory.
+- Scalar replacement is limited to frame memory objects whose address reaches
+  only field loads and stores at constant offsets (D-067); heap and global
+  objects, and any other frame object, stay in memory.
+- No value lives in a register across a call; there are no callee-saved
+  registers (D-026, D-064).
 - One OS thread for all goroutines; OS threads would need a new decision
   (D-048).
 - A precise or moving collector would need stack maps the backend does not

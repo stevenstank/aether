@@ -15,8 +15,8 @@ import (
 
 const modulePath = "github.com/stevenstank/aether"
 
-// The dependency rules of docs/ARCHITECTURE.md §Candidate package
-// boundaries, checked on the real import graph reported by "go list -deps"
+// The dependency rules of docs/ARCHITECTURE.md §Package boundaries,
+// checked on the real import graph reported by "go list -deps"
 // (non-test code only), not by searching source text.
 //
 //   - Nothing may depend on go/importer or go/build, directly or transitively

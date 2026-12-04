@@ -59,8 +59,18 @@ measure that step:
 | `two` | with register forms of arithmetic |
 | `fold` | with constant folding |
 | `dce` | with dead code elimination |
-| `copy` | with coalescing: what `aether build` produces today |
+| `copy` | with coalescing: what `aether build` produced at the end of Phase 5 |
+| `split` | with values live across calls split (D-064) |
+| `xmm` | with `float64` values in vector registers (D-065) |
+| `inline` | with inlining (D-066) |
+| `sroa` | with scalar replacement of frame memory objects (D-067) |
+| `nil` | with redundant nil checks removed (D-068): what `aether build` produces |
 | `gc`, `gcN` | `go build`, and with `-gcflags=all='-N -l'`, as reference points |
+
+`TestBenchMeasure` and `TestBenchTime` cover `slot` to `copy` and the gc
+variants. The later five are built by `benchEmit`: `TestBenchCmpProfile`
+profiles `nil` by default and any other compiled variant named in
+`AETHER_BENCH_VARIANT`. Their measurements are in D-064 to D-068.
 
 **Dynamic counts without hardware counters.** `bench_profile_test.go`
 instruments a copy of each executable's assembly with a counter at the start of
@@ -164,5 +174,6 @@ steps. Ratios are always Aether / gc: above 1, Aether is slower.
 | [2026-12-01-runtime-b1](benchmarks/2026-12-01-runtime-b1/README.md) | free heap pages kept up to the budget (B1) against `4ef67d0`, `2a79c9e`, and A1: page faults down 6–40× on allocating workloads; c01_spawn 0.71× gc's time, m02_churn 0.39×; g13_maps/2,000,000 peak RSS +12.5% | D-063 |
 | [2026-12-02-runtime-b1x](benchmarks/2026-12-02-runtime-b1x/README.md) | B1's g13_maps regression traced (kept pages never reused: each doubled map array outgrows every free run) and fixed by releasing kept pages when the heap grows (X): g13 peak RSS back to A1's 131,868 KiB, all other rows unchanged against B1 | D-063 |
 
-All were measured under WSL2. Later changes (D-058 to D-060) recorded their
-measurements in their decision entries.
+All were measured under WSL2. Later changes (D-058 to D-060, and Phases 15
+and 16's D-064 to D-068) recorded their measurements in their decision
+entries.

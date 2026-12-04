@@ -8,6 +8,10 @@ language and standard library, defined in [docs/SEMANTICS.md](docs/SEMANTICS.md)
 and rejects everything else with an explicit `unsupported` diagnostic rather
 than guessing.
 
+**Status:** development closed on 2026-12-04, after Phase 16. What was built,
+what was not, and what remains unresolved are in
+[docs/ROADMAP.md](docs/ROADMAP.md#final-state).
+
 ## What Aether owns and what it reuses
 
 | Part | Owner |
@@ -125,6 +129,6 @@ Tests that need GNU `as`/`ld` skip with a message when they are missing.
 - [Testing](docs/TESTING.md): how correctness is checked
 - [Benchmarks](docs/BENCHMARKS.md): measurement rules, the harness, and
   recorded results
-- [Roadmap](docs/ROADMAP.md): what was built in which phase, and the current
+- [Roadmap](docs/ROADMAP.md): what was built in which phase, and the final
   state
 - [AGENTS.md](AGENTS.md): working rules for contributors and coding agents

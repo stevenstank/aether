@@ -1,2 +1,7 @@
-/mishti
 /binary
+# Executables built in place by hand in the evaluations
+/eval/practical/programs/02-calc/02-calc
+/eval/practical/programs/04-textkit/04-textkit
+/eval/practical/probes/hash_crc32/hash_crc32
+/eval/practical/probes/io_readall/io_readall
+/eval/practical-v2/probes/pkg_cmp/pkg_cmp

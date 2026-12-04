@@ -7,6 +7,13 @@ x86-64, AMD Ryzen 7 7435HS (16 logical CPUs), GNU binutils 2.42.
 `results/summary.md` records the environment of the run. To reproduce:
 `eval/practical-v2/run.sh` (see `README.md`).
 
+> **Later runs** (note added at the project's closure, 2026-12-04; this
+> report is otherwise as written). After the batches recorded in D-055 to
+> D-060, the frozen programs were run again: at the end of Phase 12
+> (2026-11-28) all 10 built and 250 of 250 comparisons were identical
+> (`docs/ROADMAP.md` §Final state). The evaluation was not rerun after
+> Phase 12.
+
 ## Verdict
 
 **0 of 10 programs built.** Aether rejected all ten, in both default and

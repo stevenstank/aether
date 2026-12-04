@@ -6,6 +6,13 @@ campaign), with the compiler and runtime unmodified. **Reference:** gc,
 2.42. `results/summary.md` records the full environment of every run. To
 reproduce, run `eval/practical/run.sh` (see `README.md`).
 
+> **Later runs** (note added at the project's closure, 2026-12-04; this
+> report is otherwise as written). After the capability batches, all 10
+> programs built and 212 of 212 comparisons were identical (`../practical-v2/REPORT.md`
+> §Comparison with Evaluation v1). The last recorded run, at the end of Phase
+> 12 (2026-11-28), again gave 212 of 212 (`docs/ROADMAP.md` §Final state).
+> The evaluation was not rerun after Phase 12.
+
 ## Verdict
 
 Every program Aether compiled ran correctly. 3 of the 10 programs built,

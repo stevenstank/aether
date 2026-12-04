@@ -428,11 +428,14 @@ func checkRun(stderr []byte, code int, want []byte) error {
 // slot-based (aether build -O0), promoted to SSA, with registers (D-026), with
 // instruction selection (D-029), with ABI-R1 (D-031), with the register forms
 // of arith.go, with constant folding, with dead code elimination, and with
-// coalescing (EmitOptions.Coalesce), which is what aether build produces.
+// coalescing (EmitOptions.Coalesce), which is what aether build produced at
+// the end of Phase 5. The later variants split, xmm, inline, sroa, and nil
+// (benchEmit) are not in this list; nil is what aether build produces now.
 var compiledVariants = []string{"slot", "ssa", "ra", "isel", "abir1", "two", "fold", "dce", "copy"}
 
 // compiledPipeline reports whether variant is one of the default build's
-// pipeline with some of its passes and options: two, fold, dce, or copy.
+// pipeline with some of its passes and options: two, fold, dce, copy, split,
+// xmm, inline, sroa, or nil.
 func compiledPipeline(variant string) bool {
 	return variant == "two" || variant == "fold" || variant == "dce" || variant == "copy" || variant == "split" || variant == "xmm" || variant == "inline" || variant == "sroa" || variant == "nil"
 }
