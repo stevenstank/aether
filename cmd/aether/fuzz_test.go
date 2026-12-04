@@ -2,8 +2,10 @@ package main
 
 import (
 	"errors"
+	"flag"
 	"io"
 	"os"
+	"runtime"
 	"testing"
 
 	"github.com/stevenstank/aether/internal/diag"
@@ -16,6 +18,7 @@ import (
 // and verifies every accepted program, and the IR is also interpreted, which
 // must succeed. The corpus files seed it.
 func FuzzCheck(f *testing.F) {
+	stopMemProfileInFuzzWorker()
 	for _, path := range corpus(f) {
 		data, err := os.ReadFile(path)
 		if err != nil {
@@ -42,77 +45,72 @@ func FuzzCheck(f *testing.F) {
 // program, since 8.3 its closure program, and since 8.4 its interface
 // program.
 func FuzzGenerated(f *testing.F) {
+	stopMemProfileInFuzzWorker()
 	f.Add(uint64(1))
-	f.Fuzz(func(t *testing.T, seed uint64) {
-		// The slice program of the seed (gen_slice_test.go), which is
-		// never invalid.
-		slices := []byte(generateSlices(seed))
-		if ds := compileAndRun(t, slices); len(ds) > 0 {
-			t.Fatalf("slice program rejected: %s\n%s", ds[0], slices)
+	f.Fuzz(checkGeneratedSeed)
+}
+
+// generatedKinds are the programs FuzzGenerated builds from each seed
+// besides generate's: the slice program (gen_slice_test.go), which is never
+// invalid, since Phase 7 increment 7.2; the method program
+// (gen_method_test.go) since Phase 8 increment 8.1; the func value program
+// (gen_funcvalue_test.go) since 8.2; the closure program
+// (gen_closure_test.go) since 8.3; the interface program (gen_iface_test.go)
+// since 8.4; the map program (gen_map_test.go) since 8.5; the named-result
+// program (gen_named_test.go) since 8.7; the generic program
+// (gen_generic_test.go) since 8.8; and the goroutine and channel program
+// (gen_chan_test.go) since Phase 10 increment 10.4.
+var generatedKinds = []struct {
+	name     string
+	generate func(uint64) string
+}{
+	{"slice", generateSlices},
+	{"method", generateMethods},
+	{"func value", generateFuncValues},
+	{"closure", generateClosures},
+	{"interface", generateIfaces},
+	{"map", generateMaps},
+	{"named-result", generateNamed},
+	{"generic", generateGenerics},
+	{"channel", generateChans},
+}
+
+// checkGeneratedSeed is FuzzGenerated's check of one seed: each program of
+// generatedKinds must be accepted, and with generate's program, which may
+// only be rejected as invalid, must pass compileAndRun, checkPromotion,
+// and checkRegistersGenerated.
+func checkGeneratedSeed(t *testing.T, seed uint64) {
+	for _, k := range generatedKinds {
+		src := []byte(k.generate(seed))
+		if ds := compileAndRun(t, src); len(ds) > 0 {
+			t.Fatalf("%s program rejected: %s\n%s", k.name, ds[0], src)
 		}
-		checkRegistersGenerated(t, slices, checkPromotion(t, "gen.go", slices, 1_000_000, &promoteStats{}))
-		// Likewise its method program (gen_method_test.go), since Phase 8
-		// increment 8.1.
-		methods := []byte(generateMethods(seed))
-		if ds := compileAndRun(t, methods); len(ds) > 0 {
-			t.Fatalf("method program rejected: %s\n%s", ds[0], methods)
+		checkRegistersGenerated(t, src, checkPromotion(t, "gen.go", src, 1_000_000, &promoteStats{}))
+	}
+	src := []byte(generate(seed))
+	ds := compileAndRun(t, src)
+	if len(ds) > 0 {
+		if diag.ExitCode(ds) != diag.ExitInvalid {
+			t.Fatalf("generated program rejected: %s\n%s", ds[0], src)
 		}
-		checkRegistersGenerated(t, methods, checkPromotion(t, "gen.go", methods, 1_000_000, &promoteStats{}))
-		// And its func value program (gen_funcvalue_test.go), since
-		// increment 8.2.
-		funcs := []byte(generateFuncValues(seed))
-		if ds := compileAndRun(t, funcs); len(ds) > 0 {
-			t.Fatalf("func value program rejected: %s\n%s", ds[0], funcs)
-		}
-		checkRegistersGenerated(t, funcs, checkPromotion(t, "gen.go", funcs, 1_000_000, &promoteStats{}))
-		// And its closure program (gen_closure_test.go), since 8.3.
-		closures := []byte(generateClosures(seed))
-		if ds := compileAndRun(t, closures); len(ds) > 0 {
-			t.Fatalf("closure program rejected: %s\n%s", ds[0], closures)
-		}
-		checkRegistersGenerated(t, closures, checkPromotion(t, "gen.go", closures, 1_000_000, &promoteStats{}))
-		// And its interface program (gen_iface_test.go), since 8.4.
-		ifaces := []byte(generateIfaces(seed))
-		if ds := compileAndRun(t, ifaces); len(ds) > 0 {
-			t.Fatalf("interface program rejected: %s\n%s", ds[0], ifaces)
-		}
-		checkRegistersGenerated(t, ifaces, checkPromotion(t, "gen.go", ifaces, 1_000_000, &promoteStats{}))
-		// And its map program (gen_map_test.go), since 8.5.
-		maps := []byte(generateMaps(seed))
-		if ds := compileAndRun(t, maps); len(ds) > 0 {
-			t.Fatalf("map program rejected: %s\n%s", ds[0], maps)
-		}
-		checkRegistersGenerated(t, maps, checkPromotion(t, "gen.go", maps, 1_000_000, &promoteStats{}))
-		// And its named-result program (gen_named_test.go), since 8.7.
-		named := []byte(generateNamed(seed))
-		if ds := compileAndRun(t, named); len(ds) > 0 {
-			t.Fatalf("named-result program rejected: %s\n%s", ds[0], named)
-		}
-		checkRegistersGenerated(t, named, checkPromotion(t, "gen.go", named, 1_000_000, &promoteStats{}))
-		// And its generic program (gen_generic_test.go), since 8.8.
-		generic := []byte(generateGenerics(seed))
-		if ds := compileAndRun(t, generic); len(ds) > 0 {
-			t.Fatalf("generic program rejected: %s\n%s", ds[0], generic)
-		}
-		checkRegistersGenerated(t, generic, checkPromotion(t, "gen.go", generic, 1_000_000, &promoteStats{}))
-		// And its goroutine and channel program (gen_chan_test.go), since
-		// Phase 10 increment 10.4.
-		chans := []byte(generateChans(seed))
-		if ds := compileAndRun(t, chans); len(ds) > 0 {
-			t.Fatalf("channel program rejected: %s\n%s", ds[0], chans)
-		}
-		checkRegistersGenerated(t, chans, checkPromotion(t, "gen.go", chans, 1_000_000, &promoteStats{}))
-		src := []byte(generate(seed))
-		ds := compileAndRun(t, src)
-		if len(ds) > 0 {
-			if diag.ExitCode(ds) != diag.ExitInvalid {
-				t.Fatalf("generated program rejected: %s\n%s", ds[0], src)
-			}
-			return
-		}
-		finished := checkPromotion(t, "gen.go", src, 1_000_000, &promoteStats{})
-		checkRegistersGenerated(t, src, finished)
-	})
+		return
+	}
+	checkRegistersGenerated(t, src, checkPromotion(t, "gen.go", src, 1_000_000, &promoteStats{}))
+}
+
+// stopMemProfileInFuzzWorker turns off the runtime's heap profile sampling
+// in a fuzz worker process (fuzz incident FI-3, docs/TESTING.md). Each
+// sampled allocation's call stack gets a profile bucket that is never
+// freed, and every collection walks all of them. A worker lives for the
+// whole run, its inputs keep reaching new call stacks, and FuzzGenerated
+// collects about 340 times per input, so each input cost more CPU the
+// longer the worker ran, until one took over the 10 s Go's fuzzer allows a
+// call and the worker was killed. A worker never writes a heap profile;
+// other test processes keep the default, and -memprofile with it.
+func stopMemProfileInFuzzWorker() {
+	if w := flag.Lookup("test.fuzzworker"); w != nil && w.Value.String() == "true" {
+		runtime.MemProfileRate = 0
+	}
 }
 
 // compileAndRun compiles src, failing on a panic or internal error, then
@@ -137,4 +135,26 @@ func compileAndRun(t *testing.T, src []byte) []diag.Diagnostic {
 		}
 	}
 	return ds
+}
+
+// TestStopMemProfileInFuzzWorker checks that heap profile sampling is
+// turned off in a fuzz worker process, and only there (FI-3).
+func TestStopMemProfileInFuzzWorker(t *testing.T) {
+	rate := runtime.MemProfileRate
+	t.Cleanup(func() {
+		runtime.MemProfileRate = rate
+		flag.Set("test.fuzzworker", "false")
+	})
+	runtime.MemProfileRate = 512 * 1024
+	stopMemProfileInFuzzWorker()
+	if runtime.MemProfileRate != 512*1024 {
+		t.Fatalf("outside a fuzz worker: MemProfileRate %d, want 512 KiB", runtime.MemProfileRate)
+	}
+	if err := flag.Set("test.fuzzworker", "true"); err != nil {
+		t.Fatal(err)
+	}
+	stopMemProfileInFuzzWorker()
+	if runtime.MemProfileRate != 0 {
+		t.Fatalf("in a fuzz worker: MemProfileRate %d, want 0", runtime.MemProfileRate)
+	}
 }

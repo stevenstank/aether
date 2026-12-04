@@ -19,7 +19,7 @@ compiles wrongly. The governing decisions are D-003 (diagnostic classes), D-005
 ## Running the tests
 
 ```
-go test -timeout 45m ./...    # the full suite, over 30 minutes
+go test -timeout 75m ./...    # the full suite, about 45 minutes
 go test -short ./...          # skips the slowest tests, including the GOROOT corpus
 ```
 
@@ -236,12 +236,14 @@ Run them with `tools/fuzz.sh TARGET DURATION [WORKERS]`. It uses 3/8 of the
 CPUs by default, saves the complete output to `$FUZZOUT/TARGET.out`, and
 reports the exit status, the corpus size before and after, and whether the run
 got past baseline coverage and mutated inputs (exit 3 if not). A 60 s
-`FuzzGenerated` run never gets past baseline coverage, so it needs about 35
-minutes. When a fuzzer finds a bug, its input is committed under
-`cmd/aether/testdata/fuzz/`, so plain `go test` replays it.
+`FuzzGenerated` run never gets past baseline coverage, so it needs about 50
+minutes: with 2,847 cached inputs and 6 workers, baseline coverage took 25
+minutes on 2026-12-04, leaving 25 to mutate. When a fuzzer finds a bug, its
+input is committed under `cmd/aether/testdata/fuzz/`, so plain `go test`
+replays it.
 
-**Never truncate fuzz output, and never run one worker per CPU.** Two incidents
-are why:
+**Never truncate fuzz output, and never run one worker per CPU.** The first two
+incidents are why; the third is why workers turn off heap profiling:
 
 - **FI-1** (2026-10-24). A 180 s `FuzzCheck` run failed at its end with no input
   recorded, and its output had been piped through `tail`, so the message was
@@ -255,6 +257,18 @@ are why:
   call takes over 10 s, and each input takes about 2 s alone while each worker
   keeps about 3 CPUs busy. The recorded inputs passed on replay. Hence the
   default of 3/8 of the CPUs.
+- **FI-3** (2026-12-04). Three 6-worker `FuzzGenerated` runs on 2026-12-03
+  failed during baseline coverage, 42 to 56 minutes in, with `fuzzing process
+  hung or terminated unexpectedly: exit status 2`: the 10 s limit of FI-2. Each
+  worker slowed the longer it ran: the passing run of 2026-11-28 had also nearly
+  halved its baseline rate by its end. The cause was the runtime's heap profile:
+  each sampled allocation's call stack gets a bucket that is never freed, every
+  collection walks all buckets, a worker's inputs keep reaching new stacks, and
+  one input collects about 340 times. In one process, CPU per input grew from
+  1.8 s to 4.2 s over 240 inputs; with `GODEBUG=memprofilerate=0` it stayed at
+  1.5 s. Under the fuzzer, six workers went from 3.5 s to 5.5 s per input in 20
+  minutes. The fuzz targets now set `runtime.MemProfileRate` to 0 in worker
+  processes (`stopMemProfileInFuzzWorker`); no check changed.
 
 ## Reproducibility
 

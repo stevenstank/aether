@@ -386,6 +386,7 @@ func TestGCRSSHelper(t *testing.T) {
 // interpreter never frees (D-010), so it is an oracle for the collector
 // that needs no gc build per input.
 func FuzzGC(f *testing.F) {
+	stopMemProfileInFuzzWorker()
 	for seed := uint64(1); seed <= 4; seed++ {
 		f.Add(seed)
 	}

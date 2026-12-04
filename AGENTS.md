@@ -49,11 +49,11 @@ changing anything architectural.
 ```
 gofmt -l $(git ls-files -co --exclude-standard '*.go' | grep -v /testdata/)
 go vet ./...
-go test -timeout 45m ./...
+go test -timeout 75m ./...
 ```
 
 - The full suite runs longer than `go test`'s default 10-minute timeout, so
-  always pass `-timeout 45m` (since D-057 it takes over 30 minutes).
+  always pass `-timeout 75m` (`cmd/aether` alone takes 44 to 48 minutes).
 
 - The gofmt command must print nothing. Corpus files under `testdata/` are
   deliberately not gofmt-clean.
@@ -63,7 +63,7 @@ go test -timeout 45m ./...
 - When the gate changes, also fuzz: `tools/fuzz.sh FuzzCheck 60s`. When
   lowering, the IR, or the interpreter changes, also fuzz `FuzzGenerated`,
   long enough to finish baseline coverage and mutate (`tools/fuzz.sh
-  FuzzGenerated 35m`; 60 s does not). When the runtime's heap or collector,
+  FuzzGenerated 50m`; 60 s does not). When the runtime's heap or collector,
   or lowering's choice of noscan allocations, changes, also fuzz `FuzzGC`
   (D-046, D-047).
   - `tools/fuzz.sh` saves the complete output and reports the exit status
@@ -76,7 +76,7 @@ go test -timeout 45m ./...
 ## Code quality
 
 - Go 1.26, standard library only (D-013). `gofmt`, `go vet ./...`, and
-  `go test -timeout 45m ./...` must pass.
+  `go test -timeout 75m ./...` must pass.
 - No placeholder packages, empty files, stub implementations, or speculative
   interfaces. A package or abstraction is created only with real code and tests
   that use it (D-016).
@@ -129,7 +129,10 @@ go test -timeout 45m ./...
 ## Git
 
 - **Never** commit, push, create branches, open pull requests, or rewrite
-  history. The owner handles all commits.
+  history unless the owner explicitly asks for that in the current request.
+  Commit only locally, as the owner's configured Git identity, with no Claude
+  co-author, contributor, or generated-by attribution; verify each commit's
+  author, committer, and message afterwards. Push only when asked to push.
 
 ## Reporting
 

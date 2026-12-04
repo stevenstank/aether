@@ -28,7 +28,7 @@ what is supported is in [SEMANTICS.md](SEMANTICS.md).
 | 13. Documentation consolidation | Phase reports, review logs, and experiment diaries removed; each document describes the current compiler; `VISION.md` merged into the README; `aether help` brought up to date | — |
 | 14. Runtime optimization I | From the 2026-12-01 comparison with gc: goroutine stacks kept until idle for a collection cycle (A1, done); free heap pages kept up to the next cycle's budget and released when the heap grows past them (B1 with X, done) | D-062, D-063 |
 | 15. Register allocation I | Values live across calls split, in registers between calls (step 1); stores placed and spills weighted by loop depth, single uses read from cells (step 2); `float64` values in vector registers (step 3) | D-064, D-065 |
-| 16. Inlining and aggregates | In progress. Inlining of small direct calls (step 1); scalar replacement of frame memory objects (step 2); redundant nil checks (step 3) | D-066, D-067, D-068 |
+| 16. Inlining and aggregates | Inlining of small direct calls (step 1); scalar replacement of frame memory objects (step 2); redundant nil checks (step 3) | D-066, D-067, D-068 |
 
 ## Reliability campaign
 
@@ -53,18 +53,20 @@ Items referred to elsewhere:
 
 ## Current state
 
-Phases 0–15 are complete. Aether compiles the subset defined in
+Phases 0–16 are complete. Aether compiles the subset defined in
 [SEMANTICS.md](SEMANTICS.md). Phase 14 carried out the runtime memory-release
 items (A1, B1 with X) of the optimization roadmap in `benchmarks/2026-12-01-gc`;
-their measurements are in `benchmarks/2026-12-02-runtime-b1x`.
+their measurements are in `benchmarks/2026-12-02-runtime-b1x`. Phases 15 and 16
+recorded theirs in D-064 to D-068.
 
-Last validated on 2026-12-02, at the end of Phase 14: the full suite (41
-minutes), `go vet ./...`, and gofmt passed, after `TestMilestone1`'s list of
-defined symbols gained `aether.gorelease` (added by A1). `FuzzGC` (10 min, 6
-workers) passed on the same date. Phase 14 changed only the runtime's memory
-release, so `FuzzCheck` and `FuzzGenerated` were not repeated; they last
-passed at the end of Phase 12 (2026-11-28), as did both frozen evaluations
-(v1 212 of 212, v2 250 of 250).
+Last validated on 2026-12-04, at the end of Phase 16: the full suite (44
+minutes), `go vet ./...`, and gofmt passed, and so did `FuzzCheck` (60 s),
+`FuzzGC` (10 min), and `FuzzGenerated` (50 min: 25 of baseline coverage, then
+2,937 mutated inputs, 71 new), all with 6 workers, after fuzz workers stopped
+sampling the heap profile (fuzz incident FI-3, `TESTING.md`). Against the end of
+Phase 15, executed instructions fell by up to 67% (g10) and `.text` grew 8.6%
+over the comparison workloads (`s02_fmt` 11.8%). The frozen evaluations last
+passed at the end of Phase 12 (2026-11-28) (v1 212 of 212, v2 250 of 250).
 
 **TUI limitations.**
 - It does not run the built program (only `internal/toolchain` starts

@@ -109,7 +109,7 @@ The full list, with how each is handled in tests, is in
 ## Tests
 
 ```
-go test -timeout 45m ./...    # the full suite takes over 30 minutes
+go test -timeout 75m ./...    # the full suite takes about 45 minutes
 go test -short ./...          # skips the slowest tests, including the GOROOT corpus
 ```
 
