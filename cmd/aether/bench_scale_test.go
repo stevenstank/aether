@@ -24,6 +24,7 @@ import (
 	"github.com/stevenstank/aether/internal/gate"
 	"github.com/stevenstank/aether/internal/ir"
 	"github.com/stevenstank/aether/internal/lower"
+	"github.com/stevenstank/aether/internal/opt"
 )
 
 // stageNames are the stages of aether build as stageRun splits them: parse;
@@ -106,6 +107,17 @@ func stageRun(t *testing.T, name string, src []byte, exe string, mem bool) (stag
 						}
 					}
 				}
+			}
+			// Then those of the whole program, as emitProgramWith runs
+			// them (D-066 to D-068).
+			if _, err := opt.Inline(prog); err != nil {
+				fail("inline", err)
+			}
+			if _, err := scalarize(prog); err != nil {
+				fail("scalarize", err)
+			}
+			if _, err := nilChecks(prog); err != nil {
+				fail("nil checks", err)
 			}
 		},
 		func() {

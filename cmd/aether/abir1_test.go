@@ -13,6 +13,7 @@ import (
 
 	"github.com/stevenstank/aether/internal/amd64"
 	"github.com/stevenstank/aether/internal/diag"
+	"github.com/stevenstank/aether/internal/ir"
 )
 
 // ABI-R1 (D-030), the default build's convention since D-031. These tests emit
@@ -28,6 +29,26 @@ var (
 // emitR1 returns src's assembly under ABI-R1, emitted twice: it must not differ.
 func emitR1(t *testing.T, name string, src []byte) []byte {
 	t.Helper()
+	return emitR1Using(t, name, src, func(prog *ir.Program) ([]byte, error) { return emitProgramWith(prog, r1Options) })
+}
+
+// emitR1Calls is emitR1 without inlining and the passes after it (D-066 to
+// D-068), so that the calls of the convention's tests stay calls: the
+// default build, which inlines most of them, is checked separately.
+func emitR1Calls(t *testing.T, name string, src []byte) []byte {
+	t.Helper()
+	return emitR1Using(t, name, src, func(prog *ir.Program) ([]byte, error) {
+		if err := optimize(prog, buildPasses...); err != nil {
+			return nil, err
+		}
+		return amd64.EmitWith(prog, r1Options)
+	})
+}
+
+// emitR1Using returns src's assembly emitted twice by emit: it must not
+// differ.
+func emitR1Using(t *testing.T, name string, src []byte, emit func(*ir.Program) ([]byte, error)) []byte {
+	t.Helper()
 	var asm [2][]byte
 	for i := range asm {
 		prog, ds := compile([]source{{name, src}})
@@ -35,7 +56,7 @@ func emitR1(t *testing.T, name string, src []byte) []byte {
 			t.Fatalf("%s: %v", name, ds)
 		}
 		var err error
-		if asm[i], err = emitProgramWith(prog, r1Options); err != nil {
+		if asm[i], err = emit(prog); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
@@ -247,7 +268,7 @@ func main() {
 }
 
 // checkR1Programs runs progs by gc, the interpreter, aether build with and
-// without -O0, and ABI-R1: all must agree.
+// without -O0, and ABI-R1 with every call kept (emitR1Calls): all must agree.
 func checkR1Programs(t *testing.T, progs map[string][]byte) {
 	requireTools(t)
 	gobin, err := exec.LookPath("go")
@@ -280,7 +301,8 @@ func checkR1Programs(t *testing.T, progs map[string][]byte) {
 				t.Errorf("%s: -O0 %v: native differs from gc:\n%s", name, o0, diffResults(got, want[name]))
 			}
 		}
-		if got := runR1(t, name, emitR1(t, name+".go", progs[name]), dir); got != want[name] {
+		// The default build is the -O0 false one; this keeps the calls.
+		if got := runR1(t, name, emitR1Calls(t, name+".go", progs[name]), dir); got != want[name] {
 			t.Errorf("%s: ABI-R1 differs from gc:\n%s", name, diffResults(got, want[name]))
 		}
 	}
@@ -294,10 +316,15 @@ func TestABIR1Programs(t *testing.T) {
 		progs[name] = []byte(src)
 	}
 	checkR1Programs(t, progs)
+	// The convention's calls must stay calls, though the default build
+	// inlines them.
+	if asm := string(emitR1Calls(t, "r1_arity.go", progs["r1_arity"])); !strings.Contains(asm, "\tcall\tmain.a8\n") {
+		t.Error("r1_arity: emitR1Calls does not call a8")
+	}
 	// Coalescing leaves most parameters in their own argument registers, so
 	// the permutations are emitted without it, and must run as the default
-	// build does. Inlining would remove the calls of sink (D-066), so they
-	// are emitted without it too.
+	// build does without inlining, which would remove the calls of sink
+	// (D-066).
 	prog, ds := compile([]source{{"r1_perm.go", progs["r1_perm"]}})
 	if len(ds) > 0 {
 		t.Fatal(ds)
@@ -313,7 +340,7 @@ func TestABIR1Programs(t *testing.T) {
 	}
 	requireTools(t)
 	dir := t.TempDir()
-	if runR1(t, "r1_perm_plain.go", asm, dir) != runR1(t, "r1_perm.go", emitR1(t, "r1_perm.go", progs["r1_perm"]), dir) {
+	if runR1(t, "r1_perm_plain.go", asm, dir) != runR1(t, "r1_perm.go", emitR1Calls(t, "r1_perm.go", progs["r1_perm"]), dir) {
 		t.Error("r1_perm: without coalescing differs from the default build")
 	}
 	cycles := 0
@@ -355,7 +382,7 @@ func TestABIR1PanicOrder(t *testing.T) {
 		if !strings.HasPrefix(got.stderr, c.want) || got.exit != 2 {
 			t.Errorf("%s: interpreter: exit %d, stderr %q; want exit 2, %q", name, got.exit, got.stderr, c.want)
 		}
-		if r1 := runR1(t, name, emitR1(t, name+".go", src), t.TempDir()); r1 != got {
+		if r1 := runR1(t, name, emitR1Calls(t, name+".go", src), t.TempDir()); r1 != got {
 			t.Errorf("%s: ABI-R1 differs from the interpreter:\n%s", name, diffResults(r1, got))
 		}
 	}

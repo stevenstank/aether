@@ -12,6 +12,7 @@ import (
 
 	"github.com/stevenstank/aether/internal/interp"
 	"github.com/stevenstank/aether/internal/ir"
+	"github.com/stevenstank/aether/internal/opt"
 )
 
 // promoteStats counts what promotion changed in a program's functions.
@@ -126,7 +127,37 @@ func checkPromotion(t *testing.T, name string, src []byte, steps int64, st *prom
 		t.Fatalf("%s: interpreter results differ after the passes:\nbefore: exit %d, stderr:\n%s\nafter: exit %d, %v, stderr:\n%s\nfolded:\n%s",
 			name, wantCode, want.String(), foldCode, foldErr, folded.String(), promoted)
 	}
+	// Then inlining, scalarization, and nil checks, as aether build runs
+	// them after the passes (D-066 to D-068): likewise. Inlining may add
+	// the steps of jumps, so the budget doubles.
+	if err := programPasses(promoted); err != nil {
+		t.Fatalf("%s: inlining, scalarization, nil checks: %v\n%s", name, err, promoted)
+	}
+	if err := programPasses(again); err != nil || again.String() != promoted.String() {
+		t.Fatalf("%s: inlining, scalarization, nil checks are not deterministic: %v", name, err)
+	}
+	var late bytes.Buffer
+	lateCode, lateErr := interp.RunSteps(promoted, &late, 2*steps)
+	if lateErr != nil || lateCode != wantCode || late.String() != want.String() {
+		t.Fatalf("%s: interpreter results differ after inlining, scalarization, nil checks:\nbefore: exit %d, stderr:\n%s\nafter: exit %d, %v, stderr:\n%s\nIR:\n%s",
+			name, wantCode, want.String(), lateCode, lateErr, late.String(), promoted)
+	}
 	return true
+}
+
+// programPasses runs on prog, after passProgram, the passes aether build
+// runs on the whole program (emitProgramWith), and verifies the result.
+func programPasses(prog *ir.Program) error {
+	if _, err := opt.Inline(prog); err != nil {
+		return err
+	}
+	if _, err := scalarize(prog); err != nil {
+		return err
+	}
+	if _, err := nilChecks(prog); err != nil {
+		return err
+	}
+	return errors.Join(ir.Verify(prog)...)
 }
 
 // s2Program is a program of the S2 suite.

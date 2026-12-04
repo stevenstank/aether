@@ -227,8 +227,9 @@ Native Go fuzz targets in `cmd/aether`:
 - **`FuzzCheck`**: arbitrary input never panics or produces an `internal`
   diagnostic; accepted programs are lowered, verified, and interpreted.
 - **`FuzzGenerated`**: fuzzes the generator's seed, so nearly every input
-  reaches lowering, the verifier, promotion, the interpreter (before and after
-  promotion), and a native build.
+  reaches lowering, the verifier, promotion, the passes, inlining,
+  scalarization, and nil checks, the interpreter (before and after each), and
+  native builds, the default build's among them.
 - **`FuzzGC`**: allocation-heavy generated programs under collector stress.
 
 Run them with `tools/fuzz.sh TARGET DURATION [WORKERS]`. It uses 3/8 of the

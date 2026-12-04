@@ -118,7 +118,7 @@ func TestNativeRASuite(t *testing.T) {
 // must succeed, which checks every allocation and selection, and be
 // deterministic. If the program finishes in the interpreter within steps and
 // as and ld are available, the native executable must also give the
-// interpreter's result. The same goes for ABI-R1.
+// interpreter's result. The same goes for ABI-R1 and the default build.
 func checkRegistersGenerated(t *testing.T, src []byte, finished bool) {
 	t.Helper()
 	asm := emitPromoted(t, "gen.go", src, s0Options)
@@ -139,4 +139,15 @@ func checkRegistersGenerated(t *testing.T, src []byte, finished bool) {
 	runRegisters(t, fmt.Sprintf("gen%d.go", len(src)), asm, dir, want)
 	// ABI-R1 (D-030), the default build's convention (D-031).
 	runRegisters(t, fmt.Sprintf("gen%d.r1.go", len(src)), emitPromoted(t, "gen.go", src, r1Options), dir, want)
+	// And the default build itself, which inlines, scalarizes, and removes
+	// nil checks (D-066 to D-068).
+	prog, ds := compile([]source{{"gen.go", src}})
+	if len(ds) > 0 {
+		t.Fatal(ds)
+	}
+	def, err := emitProgram(prog)
+	if err != nil {
+		t.Fatalf("default build: %v\nsource:\n%s", err, src)
+	}
+	runRegisters(t, fmt.Sprintf("gen%d.def.go", len(src)), def, dir, want)
 }
